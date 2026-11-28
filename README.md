@@ -126,6 +126,28 @@ from `.env` (and `cookie.txt`) afterwards.
   (`anthropic:claude-sonnet-5-5`, `openai:…`); set that provider's API key, and
   `*_BASE_URL` for a proxy or an OpenAI-compatible server.
 
+### More tracker users
+
+Other people can have the food bot too (not the coach), fully separate from
+yours: their own `api-<name>` (the only owner of *their* MFP session), their own
+`bot-<name>` with their own Telegram bot, and their own `state/users/<name>/`.
+Their bot has no Hevy tools (`BOT_HEVY=off`) and uses your `BOT_MODEL` and API key;
+its usage is in `state/users/<name>/bot/usage.jsonl`. Their api publishes no
+ports, so they get no web page.
+
+```sh
+scripts/add_tracker_user.sh anna      # users/anna.env + services in docker-compose.override.yml
+# fill in users/anna.env: their MFP username, a new @BotFather token, their Telegram user id
+docker compose run --rm --no-deps -T api-anna python scripts/mfp_auth.py --stdin < cookie.txt
+rm cookie.txt                         # their __Secure-next-auth.session-token, private-window login
+docker compose up -d api-anna bot-anna
+```
+
+`users/` and `docker-compose.override.yml` are gitignored (names and tokens stay
+local); compose loads the override with the main file, so `docker compose up -d`
+starts everyone. To remove someone: `docker compose rm -sf api-anna bot-anna`,
+delete their block from the override, `users/anna.env` and `state/users/anna/`.
+
 ## Coach
 
 - **Its own bot:** `COACH_TELEGRAM_BOT_TOKEN` is a second bot, not the food

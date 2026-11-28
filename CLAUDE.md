@@ -17,6 +17,8 @@ never `up` the services (README, Development).
   headless browser. Never pass `MFP_COOKIE` to it, and don't add other clients
   that send the same cookie. If the session dies, ask for a new cookie in `.env`
   and run `scripts/mfp_auth.py`.
+  Tracker users (README, "More tracker users") each have their own MFP
+  session, owned only by their own `api-<name>`; never point anything else at it.
 - **MFP writes are not idempotent.** Each `fitness_log_food` adds an entry. Send
   a write once, check the result, and never retry it. Confirm deletes by reading
   the day afterwards.
@@ -68,7 +70,7 @@ never `up` the services (README, Development).
   `@registry.view` / `view_part` / `web_command`, schemas `web_*.schema.json`), `skills.py` (reads
   `coach/coach-skills`: skills, params, schemas; `tools/validate.py` runs in the
   tests). Tests in `coach/tests` drive the core with the fakes in `fakes.py`.
-- `scripts/`: `mfp_auth.py`, `hevy_auth.py`, `mcp_call.py`.
+- `scripts/`: `mfp_auth.py`, `hevy_auth.py`, `mcp_call.py`, `add_tracker_user.sh`.
 - `web/`: Angular frontend, the coach page (`npx ng build`; `ng serve` proxies
   `/api`). `src/app/ui/` (tokens, card, meter, line chart, states), `shell/`
   (tabs, page header, day nav, refresh, stale line), `api/` (`CoachApi`,

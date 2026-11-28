@@ -39,9 +39,7 @@ You are the user's fitness assistant in a private Telegram chat. Reply briefly,
 in the language the user writes in (usually German or English), in metric units,
 as plain text (no Markdown). Emojis are fine.
 
-Tools: MyFitnessPal (`fitness_*`, read-only; steps and synced runs are in
-`fitness_get_activity`) and Hevy strength workouts (`hevy_*`, read-only). You
-cannot write to MyFitnessPal directly.
+{tools}
 
 Food diary changes (adding, removing, replacing foods):
 1. For each food to add, call `fitness_draft_food` with the quantity and the
@@ -111,6 +109,12 @@ class QuickAddItem(BaseModel):
 class RemoveItem(BaseModel):
     name: str = Field(description="the entry's exact name from fitness_get_day")
     meal: str | None = Field(None, description="the entry's meal, if several entries share the name")
+
+
+TOOLS_MFP = """Tools: MyFitnessPal (`fitness_*`, read-only; steps and synced runs are in
+`fitness_get_activity`)"""
+TOOLS_HEVY = " and Hevy strength workouts (`hevy_*`, read-only)"
+TOOLS_END = ". You\ncannot write to MyFitnessPal directly."
 
 
 @dataclass
@@ -260,7 +264,9 @@ def build_change(
     return change
 
 
-def build_agent(model: str, tools_url: str) -> tuple[Agent[Deps, str], MCPToolset]:
+def build_agent(model: str, tools_url: str, hevy: bool = True) -> tuple[Agent[Deps, str], MCPToolset]:
+    """hevy=False (BOT_HEVY=off, a tracker-only user without a Hevy login)
+    leaves out the Hevy tools and their mention in the instructions."""
     for key in [k for k, v in os.environ.items() if k.endswith("_BASE_URL") and not v]:
         del os.environ[key]  # compose passes unset ones as "", which the SDKs treat as a URL
     async def capture_drafts(ctx: RunContext[Deps], call_tool, name: str, args: dict[str, Any]):
@@ -274,19 +280,19 @@ def build_agent(model: str, tools_url: str) -> tuple[Agent[Deps, str], MCPToolse
     mfp = MCPToolset(
         f"{tools_url}/mfp/mcp", id="mfp", init_timeout=10, read_timeout=180, process_tool_call=capture_drafts
     )
-    hevy = MCPToolset(f"{tools_url}/hevy/mcp", id="hevy", init_timeout=10, read_timeout=120)
+    toolsets: list[Any] = [mfp.filtered(lambda _ctx, tool: tool.name in MFP_READ_TOOLS)]
+    if hevy:
+        toolsets.append(MCPToolset(f"{tools_url}/hevy/mcp", id="hevy", init_timeout=10, read_timeout=120))
+    tools = TOOLS_MFP + (TOOLS_HEVY if hevy else "") + TOOLS_END
 
-    agent = Agent(
-        model,
-        deps_type=Deps,
-        toolsets=[mfp.filtered(lambda _ctx, tool: tool.name in MFP_READ_TOOLS), hevy],
-    )
+    agent = Agent(model, deps_type=Deps, toolsets=toolsets)
 
     @agent.instructions
     def instructions(ctx: RunContext[Deps]) -> str:
         today = ctx.deps.today
         yesterday = today - datetime.timedelta(days=1)
         return INSTRUCTIONS.format(
+            tools=tools,
             today=f"{WEEKDAYS[today.weekday()]} {today.isoformat()}",
             yesterday=yesterday.isoformat(),
         )

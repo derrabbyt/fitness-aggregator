@@ -2,7 +2,8 @@
 
 Environment (see .env.example): TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USER_ID,
 BOT_MODEL (e.g. anthropic:claude-sonnet-5-5) plus that provider's API key,
-FA_TOOLS_URL (the api's MCP endpoint, default http://127.0.0.1:8001).
+FA_TOOLS_URL (the api's MCP endpoint, default http://127.0.0.1:8001), BOT_HEVY
+(off = no Hevy tools, for a tracker-only user).
 Only one process may poll a bot token.
 """
 
@@ -45,7 +46,11 @@ class Bot:
         BOT_STATE.mkdir(parents=True, exist_ok=True)
         self.allowed = int(env["TELEGRAM_ALLOWED_USER_ID"])
         self.model = env.get("BOT_MODEL") or "anthropic:claude-sonnet-5-5"
-        self.agent, self.mfp = build_agent(self.model, env.get("FA_TOOLS_URL") or "http://127.0.0.1:8001")
+        self.agent, self.mfp = build_agent(
+            self.model,
+            env.get("FA_TOOLS_URL") or "http://127.0.0.1:8001",
+            hevy=env.get("BOT_HEVY", "on").lower() not in ("off", "0", "false", "no"),
+        )
         self.changes = ChangeStore(BOT_STATE / "bot.db")
         self.history = History(BOT_STATE / "bot.db")
         self.drafts = DraftCache()

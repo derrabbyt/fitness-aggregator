@@ -11,3 +11,7 @@ state/
 .claude/
 training-principles.zip
 Workout Plan 2026_2027.xlsx
+
+# Tracker users (scripts/add_tracker_user.sh): their tokens and names
+users/
+docker-compose.override.yml
