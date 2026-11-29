@@ -1,8 +1,9 @@
 """The full chat log (migration 26): every message the user sends and every
-reply the coach gives to it, kept for audits and never trimmed. The core
-records both (`Coach.on_message`, `Coach.say`); messages the coach sends on
-its own (jobs, button taps) aren't replies and aren't logged. The model's
-window is the separate, short `chat_history` (features/chat.py)."""
+message the coach sends (replies, its own messages from jobs, answers to
+taps), kept for audits and never trimmed. The core records both
+(`Coach.on_message`, `Coach.say`); edits aren't logged. A reply is stamped
+with the time of the user's message, anything else with its send time. The
+model's window is the separate, short `chat_history` (features/chat.py)."""
 
 import datetime
 from typing import Any

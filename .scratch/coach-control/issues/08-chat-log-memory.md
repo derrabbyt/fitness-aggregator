@@ -13,13 +13,13 @@ Spec: `.scratch/coach-control/spec.md`.
 
 ## Comments
 
-- **Where it's logged:** in the core, not per feature. `Coach.on_message` records the user's text and
-  everything `coach.say()` sends while that message is handled is recorded as the reply
-  (`fa_coach/chat_log.py`, `record` / `entries`). So chat, phase start (including its preview card's
-  text), the other text handlers and slash commands with their replies are all in the log, and a voice
-  transcript (ticket 07) is logged as the user's text as long as it goes through `on_message`. Messages
-  the coach sends on its own (jobs) and button-tap answers aren't replies and aren't logged; edits
-  aren't logged either. Each entry's `at` is when the user's message came in.
+- **Where it's logged:** in the core, not per feature. `Coach.on_message` records the user's text
+  (commands, free text, and a voice transcript from ticket 07 as long as it goes through `on_message`);
+  `Coach.say()` records every message the coach sends (`fa_coach/chat_log.py`, `record` / `entries`).
+  Per the orchestrator, that includes the coach's own messages (jobs: recaps, feedback, check-ins,
+  reviews, reminders, proposal and phase cards) and answers to button taps, not only replies. Edits
+  aren't logged. A reply is stamped with the time of the user's message, anything else with its send
+  time (`clock.now()`).
 - **Window:** `chat_history` stays the model's window, now `HISTORY_TURNS = 20`,
   `HISTORY_MAX_AGE = 3 days` (still trimmed to 20 rows). Phase start keeps its own per-setup turns.
 - README's coach "Memory" line updated. Nothing on the web.

@@ -56,7 +56,7 @@ class Coach:
         # such as add_context_note store the user's words unchanged.
         self.current_message: str | None = None
         # When the user's message being handled came in (None otherwise):
-        # what the coach says meanwhile is its reply, kept in the chat log.
+        # what the coach says meanwhile is its reply, logged at that time.
         self._replying_to: datetime.datetime | None = None
 
     # --- inputs --------------------------------------------------------------
@@ -217,8 +217,9 @@ class Coach:
     # --- outputs -------------------------------------------------------------
 
     def say(self, text: str, buttons: Buttons = (), ref: str | None = None) -> None:
-        if self._replying_to is not None:
-            chat_log.record(self, self._replying_to, "assistant", text)
+        # Every message sent is kept in the chat log: a reply at the time of the
+        # user's message, anything else (jobs, taps) at its send time.
+        chat_log.record(self, self._replying_to or self.clock.now(), "assistant", text)
         self.outbox.put(Send(text, buttons, ref))
 
     def edit(self, ref: str, text: str, buttons: Buttons = ()) -> None:

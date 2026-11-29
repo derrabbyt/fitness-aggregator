@@ -1,8 +1,10 @@
 """The chat log (spec, "Chat log"): every message the user sends and every
-reply the coach gives to it is kept in `chat_log`, never trimmed, for audits.
+message the coach sends (replies, its own messages from jobs, answers to
+taps) is kept in `chat_log`, never trimmed, for audits. Edits aren't logged.
 The model's window (`chat_history`, test_chat.py) is separate and short."""
 
 from fa_coach import chat_log
+from fa_coach.registry import Registry
 from fakes import reply
 
 
@@ -47,7 +49,36 @@ async def test_commands_and_their_replies_are_logged(coach, outbox):
     assert logged(coach) == [("user", "/profile"), ("assistant", outbox.texts[-1])]
 
 
-async def test_messages_the_coach_sends_on_its_own_are_not_replies(coach):
-    coach.say("Evening recap: all logged.")
+def own_messages_registry() -> Registry:
+    """A job that sends a recap and edits it, and a button that answers a tap."""
+    registry = Registry()
 
-    assert logged(coach) == []
+    @registry.job("recap")
+    async def recap(coach, now):
+        coach.say("Evening recap: all logged.", ref="recap")
+        coach.edit("recap", "Evening recap: all logged (edited).")
+
+    @registry.button("ok")
+    async def ok(coach, ref_id, now):
+        coach.say(f"Done: {ref_id}.")
+
+    return registry
+
+
+async def test_messages_the_coach_sends_on_its_own_are_logged_with_their_send_time(make_coach, clock):
+    coach = make_coach(registry=own_messages_registry())
+    clock.advance(hours=11)  # 20:00
+
+    await coach.run_due_jobs()
+
+    assert chat_log.entries(coach) == [
+        {"at": clock.now().isoformat(timespec="seconds"), "role": "assistant", "text": "Evening recap: all logged."},
+    ]  # the edit isn't logged
+
+
+async def test_answers_to_taps_are_logged(make_coach):
+    coach = make_coach(registry=own_messages_registry())
+
+    await coach.on_button("ok", "card-1")
+
+    assert logged(coach) == [("assistant", "Done: card-1.")]
