@@ -1,7 +1,8 @@
 """What the Coach core talks to: its injected dependencies and its outbox.
 
 The core holds no Telegram or network code. Real implementations live in
-`api_client.py`, `model.py`, `clock.py` and `telegram_adapter.py`; tests use fakes
+`api_client.py`, `model.py`, `clock.py`, `transcribe.py` and
+`telegram_adapter.py`; tests use fakes
 (`coach/tests/fakes.py`).
 """
 
@@ -156,6 +157,13 @@ class ModelError(Exception):
 
 class ModelClient(Protocol):
     async def run(self, request: ModelRequest) -> ModelReply: ...
+
+
+class Transcriber(Protocol):
+    async def transcribe(self, audio: bytes) -> str:
+        """A voice note (Telegram ogg/opus, or any audio ffmpeg reads) as one
+        line of text; "" when nothing was understood. Raises when it fails."""
+        ...
 
 
 # --- outbox ------------------------------------------------------------------

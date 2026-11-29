@@ -1,7 +1,7 @@
 """Thin Telegram adapter and scheduler loop around the Coach core.
 
-Updates from the one allowed user become `on_message` / `on_photo` /
-`on_button` calls; everyone else is ignored. A scheduler loop calls `sync`
+Updates from the one allowed user become `on_message` / `on_voice` /
+`on_photo` / `on_button` calls; everyone else is ignored. A scheduler loop calls `sync`
 and `run_due_jobs`. After every core call the outbox is sent. One core call
 runs at a time. Only one process may poll a bot token. The web page's HTTP
 API (web_adapter.py) runs in the same event loop; its refreshes and edits go
@@ -57,6 +57,17 @@ class TelegramAdapter:
         if not self._from_allowed(update) or msg is None or not msg.text:
             return
         await self._run(context.bot, lambda: self.coach.on_message(msg.text))
+
+    async def on_voice(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """A voice note or audio file: downloaded here, transcribed and handled
+        as text by the core (under the lock, so it keeps its place in line)."""
+        msg = update.effective_message
+        media = msg and (msg.voice or msg.audio)
+        if not self._from_allowed(update) or not media:
+            return
+        file = await media.get_file()
+        data = bytes(await file.download_as_bytearray())
+        await self._run(context.bot, lambda: self.coach.on_voice(data))
 
     async def on_photo(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         msg = update.effective_message
@@ -187,6 +198,7 @@ def run(coach: Coach, outbox: QueueOutbox, token: str, allowed_user_id: int, *, 
     app = Application.builder().token(token).post_init(post_init).post_shutdown(post_shutdown).build()
     only_you = filters.User(allowed_user_id)
     app.add_handler(MessageHandler(only_you & filters.TEXT, adapter.on_text))
+    app.add_handler(MessageHandler(only_you & (filters.VOICE | filters.AUDIO), adapter.on_voice))
     app.add_handler(MessageHandler(only_you & filters.PHOTO, adapter.on_photo))
     app.add_handler(CallbackQueryHandler(adapter.on_tap))
     app.add_error_handler(on_error)
