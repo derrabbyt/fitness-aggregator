@@ -220,3 +220,18 @@ class FakeOutbox:
 
     def clear(self) -> None:
         self.items.clear()
+
+
+class FakeTranscriber:
+    """Turns any voice note into `text`, or raises `error`."""
+
+    def __init__(self, text: str = "", error: Exception | None = None) -> None:
+        self.text = text
+        self.error = error
+        self.notes: list[bytes] = []
+
+    async def transcribe(self, audio: bytes) -> str:
+        self.notes.append(audio)
+        if self.error is not None:
+            raise self.error
+        return self.text

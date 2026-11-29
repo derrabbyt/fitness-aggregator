@@ -22,6 +22,8 @@ class Settings:
     state_dir: Path
     web_host: str = "0.0.0.0"
     web_port: int = 8002
+    whisper_cli: str = "whisper-cli"
+    whisper_model: str = "/usr/local/share/whisper-cpp/models/ggml-small.bin"
 
     @property
     def db_path(self) -> Path:
@@ -46,4 +48,7 @@ class Settings:
             # The web page's API (/api/coach/), reached only by fa-api over the compose network.
             web_host=env.get("COACH_HTTP_HOST") or "0.0.0.0",
             web_port=int(env.get("COACH_HTTP_PORT") or 8002),
+            # Voice notes: the same whisper.cpp binary and model as the food bot (same image).
+            whisper_cli=env.get("WHISPER_CLI") or cls.whisper_cli,
+            whisper_model=env.get("WHISPER_MODEL") or cls.whisper_model,
         )
