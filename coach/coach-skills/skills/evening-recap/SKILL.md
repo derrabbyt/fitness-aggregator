@@ -14,10 +14,11 @@ confirmed by the user (`day.intake.confirmed`). Don't ask about them again.
 
 ## Decide whether to send
 
-- **ER-SKIP** – `send: false` when today and the week so far are near target, or when the
-  daily message limit (`messaging.max_unprompted_messages_per_day`, compared with
-  `messages_sent_today`) is reached; put anything worth saying into `deferred_to_weekly`
-  instead. Code enforces the limit too: a message past it is stored for the weekly report.
+- **ER-SKIP** – `send: false` when today and the week so far are near target; put anything
+  worth saying into `deferred_to_weekly` instead. There is no daily message limit: code
+  sends your text as part of the evening message, together with the day's other
+  non-urgent notes (training feedback, new exercises, measurement reminders), so keep it
+  self-contained and don't repeat those.
 - **ER-SEND** – Send when one of these is true:
   - the week so far (`day.week_to_date.deviation_pct`, over the logged days) is outside
     `adherence.weekly_intake_tolerance_pct`, so the user can still steer the weekly total

@@ -1,7 +1,7 @@
 """Evening reminder and recap (ticket 11), driven through the Coach seam.
 
 The phase is the worked example of test_phase_start: reverse started Mon
-9 Nov 2026, evening reminder at 20:30, at most 2 unprompted messages a day.
+9 Nov 2026, evening reminder at 20:30 (also when the day's bundle goes out).
 Week 1 daily targets: rest day 2300 kcal, lifting day (Hevy session) 2600,
 Friday wrestling 2900. Macros at 80.5 kg: protein 161 g, fat 72 g. The
 glycogen window is phase weeks 1-2 (9-22 Nov).
@@ -47,7 +47,8 @@ async def reverse(coach, api, model, outbox):
     confirm = card(outbox).buttons[0][0]
     await coach.on_button(confirm.action, confirm.ref_id)
     assert phases.active(coach)["start_date"] == "2026-11-09"
-    await coach.run_due_jobs(at("2026-11-09", datetime.time(9, 5)))  # the baseline photo reminder goes out
+    await coach.run_due_jobs(at("2026-11-09", datetime.time(9, 5)))  # the baseline photo reminder is held
+    messaging.send_bundle(coach, at("2026-11-09"))  # ... and goes out that evening
     outbox.clear()
     model.requests.clear()
     return coach
@@ -141,7 +142,6 @@ async def test_a_silent_evening_stores_its_deferred_item_for_that_week(reverse, 
     assert week["days_elapsed"] == 2 and week["days_logged"] == 2
     assert week["target_kcal_so_far"] == 2600 + 2300 and week["actual_kcal_so_far"] == 2600 + 2300
     assert week["deviation_pct"] == 0
-    assert facts["params"]["messaging"]["max_unprompted_messages_per_day"] == 2
 
     items = messaging.deferred(coach, datetime.date(2026, 11, 9), datetime.date(2026, 11, 15))
     assert items == [{"day": "2026-11-10", "source": "evening-recap",
@@ -250,47 +250,32 @@ async def test_weight_is_shown_after_the_glycogen_window(reverse, api, model):
     assert facts["day"]["weight"] == {"kg": 81.0, "avg_7d_kg": 81.0, "outlier": False, "withheld": False}
 
 
-# --- daily message limit -----------------------------------------------------------
+# --- the evening message ------------------------------------------------------------
 
 
-async def test_the_daily_limit_holds_back_the_reminder_and_the_recap(reverse, api, model, outbox):
+async def test_a_recap_joins_what_was_held_today_in_one_message(reverse, api, model, outbox):
     coach = reverse
-    morning = at("2026-11-10", datetime.time(8, 0))
-    assert messaging.limit(coach) == 2
-    assert messaging.send(coach, "one", morning, kind="test")
-    assert messaging.send(coach, "reset?", morning, kind="test", exempt=True)  # doesn't count
-    assert messaging.send(coach, "two", morning, kind="test")
-    assert not messaging.send(coach, "three", morning, kind="test")
-    assert outbox.texts == ["one", "reset?", "two"]
-    assert messaging.sent_today(coach, morning) == 2
-    outbox.clear()
-
-    api.days["2026-11-10"] = {"weight_kg": 80.6}  # nothing logged: a reminder would be due
-    await coach.run_due_jobs(at("2026-11-10"))
-    assert outbox.items == []  # held back for the weekly report
-    held = messaging.deferred(coach, datetime.date(2026, 11, 10), datetime.date(2026, 11, 10))
-    assert [(i["source"], i["text"]) for i in held] == [
-        ("evening-reminder", "Evening check: today's food and steps are not in MyFitnessPal yet.")]
-
-    # Next day the limit starts over; a recap the model wants to send past the
-    # limit is held back for the weekly report instead.
-    assert messaging.send(coach, "a", at("2026-11-11", datetime.time(8)), kind="test")
-    assert messaging.send(coach, "b", at("2026-11-11", datetime.time(9)), kind="test")
-    outbox.clear()
-    log(api, "2026-11-11", 2900)
+    messaging.bundle(coach, datetime.date(2026, 11, 11), "PR: bench 82.5 × 5.", at("2026-11-11", datetime.time(12)),
+                     kind="training-feedback")
+    for day in ("2026-11-09", "2026-11-10", "2026-11-11"):
+        log(api, day, 2700)
     model.script(reply_json(message("Week so far is well over target.")))
+
     await coach.run_due_jobs(at("2026-11-11"))
 
-    assert outbox.items == []
-    assert recap_facts(coach, model)["messages_sent_today"] == 2
-    texts = [i["text"] for i in messaging.deferred(coach, datetime.date(2026, 11, 11), datetime.date(2026, 11, 11))]
-    assert texts == ["Week so far is well over target."]
+    assert outbox.texts == ["PR: bench 82.5 × 5.\n\nWeek so far is well over target."]
+    assert messaging.sent_today(coach, at("2026-11-11")) == 1
+    assert messaging.deferred(coach, datetime.date(2026, 11, 9), datetime.date(2026, 11, 15)) == []
 
 
-async def test_the_reminder_counts_toward_the_limit(reverse, api, outbox):
+async def test_however_many_messages_went_out_the_reminder_still_goes(reverse, api, outbox):
+    """No daily cap: before, a third message was held back for the weekly report."""
+    for hour in (8, 9, 10):
+        messaging.send(reverse, f"Message at {hour}.", at("2026-11-10", datetime.time(hour)), kind="test")
+    outbox.clear()
     api.days["2026-11-10"] = {"weight_kg": 80.6}
 
     await reverse.run_due_jobs(at("2026-11-10"))
 
-    assert len(outbox.texts) == 1
-    assert messaging.sent_today(reverse, at("2026-11-10")) == 1
+    assert outbox.texts == ["Evening check: today's food and steps are not in MyFitnessPal yet."]
+    assert messaging.sent_today(reverse, at("2026-11-10")) == 4

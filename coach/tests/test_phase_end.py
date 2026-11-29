@@ -215,7 +215,8 @@ async def lifted(coach, api, clock, when: str, *sessions: dict) -> None:
 
 
 def feedback(outbox) -> list:
-    return [m for m in outbox.sent if (m.ref or "").startswith("training:")]
+    """Training feedback sent (without a phase there's no evening message to wait for)."""
+    return [m for m in outbox.sent if m.text.startswith("PR:")]
 
 
 def message(text: str) -> dict:

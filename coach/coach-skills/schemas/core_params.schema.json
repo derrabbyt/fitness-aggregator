@@ -145,10 +145,9 @@
     },
     "messaging": {
       "type": "object", "additionalProperties": false,
-      "required": ["missing_log_reminders_per_day", "max_unprompted_messages_per_day", "weekly_checkin", "evening_reminder_time"],
+      "required": ["missing_log_reminders_per_day", "weekly_checkin", "evening_reminder_time"],
       "properties": {
         "missing_log_reminders_per_day": { "type": "integer", "minimum": 0 },
-        "max_unprompted_messages_per_day": { "type": ["integer", "null"] },
         "weekly_checkin": { "type": ["string", "null"] },
         "evening_reminder_time": { "type": ["string", "null"] }
       }

@@ -5,8 +5,8 @@ once per week, code computes the weekly facts for the 7 days ending the day
 before the check-in day (weekly_facts.py), the decision model turns them
 into a verdict (weekly-decision, COACH_DECISION_MODEL), code applies its own
 rules to it, stores it with the facts and rule ids, and the weekly-report
-skill writes the report. Its messages are exempt from the daily message
-limit (`messaging.send(..., exempt=True)`). An invalid verdict is not acted
+skill writes the report. Its messages are urgent and go out right
+away (`messaging.send`). An invalid verdict is not acted
 on: the user is told the check-in failed and can run it again with /checkin.
 
 Code's rules on the verdict:
@@ -170,8 +170,8 @@ async def _run(coach, phase, moment: datetime.datetime, end: Date, now: datetime
 
 
 def _send(coach, text: str, now: datetime.datetime, **kwargs: Any) -> None:
-    """The weekly message the user expects: the daily message limit never holds it back."""
-    messaging.send(coach, text, now, kind="weekly-checkin", exempt=True, **kwargs)
+    """The weekly message the user expects: urgent, right away."""
+    messaging.send(coach, text, now, kind="weekly-checkin", **kwargs)
 
 
 class CheckinError(Exception):
