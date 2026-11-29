@@ -221,13 +221,21 @@ async def test_the_same_change_again_points_to_the_open_proposal(phase, outbox):
     assert len([m for m in outbox.sent if m.buttons]) == 1
 
 
+async def test_an_out_of_range_activity_value_still_gets_a_card_with_the_range_as_advice(phase, outbox):
+    result = await phase.command("setup/activity", {"values": {"run_kcal_discount": 1.5}})
+
+    stored = proposals.get(phase, result["proposal"]["id"])
+    assert stored["status"] == "open" and [a["violation"] for a in stored["advice"]] == ["out_of_range"]
+    card = [m for m in outbox.sent if m.buttons][-1]
+    assert "The coach advises against it" in card.text and "run_kcal_discount = 1.5 is outside 0–1" in card.text
+
+
 @pytest.mark.parametrize("values, reason", [
-    ({"run_kcal_discount": 1.5}, "Runs counted 150 % is outside 0–100 %. Values inside those ranges could pass."),  # the web takes a percentage
     ({"lifting_kcal_per_session": -10},
-     "lifting_kcal_per_session = -10 is outside 0–2000. Values inside those ranges could pass."),
+     "lifting_kcal_per_session = -10 can't be counted: it must be a number of 0 or more."),
     ({"soft_step_floor": 8000},
      "soft_step_floor isn't a calibration value (run_kcal_discount, wrestling_kcal_per_session, "
-     "lifting_kcal_per_session). Values inside those ranges could pass."),
+     "lifting_kcal_per_session)."),
     ({"run_kcal_discount": "high"}, "new_values/run_kcal_discount: 'high' is not of type 'number'"),
     ({"run_kcal_discount": 0.75}, "Those are the current values; nothing to change."),
     ({}, "values must name at least one activity value."),

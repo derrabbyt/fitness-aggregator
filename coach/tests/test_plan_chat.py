@@ -132,8 +132,9 @@ async def test_load_skill_gives_another_skill_by_name(phase, model):
 # --- change requests -------------------------------------------------------------------
 
 
-async def test_a_blocked_request_says_which_guardrail_and_when_it_could_pass(phase, api, clock, model, outbox,
-                                                                           below_band):
+async def test_a_request_against_the_guardrails_says_which_and_when_they_could_pass(phase, api, clock, model,
+                                                                                   outbox, below_band):
+    """The advice keeps when each rule could pass; the card is in test_advisory_proposals."""
     await three_weeks(phase, api, clock, model)
     await check_in(phase, clock, model, "2026-11-30", verdict("2026-W48", scenario="C", direction="increase"))
     clock.current = at("2026-11-30", 12)
@@ -142,16 +143,15 @@ async def test_a_blocked_request_says_which_guardrail_and_when_it_could_pass(pha
     model.script(tool_call("get_weekly_facts"),
                  tool_call("propose_change", type="calorie_change", delta_kcal=300, reason="User wants more food.",
                            source="user_request"),
-                 reply("That's blocked: more than 200 at once, and one more week pointing up is needed."))
+                 reply("I'd wait a week and go +200, but the card is yours."))
     await phase.on_message("can I go up 300? I still want it")
 
     result = tool_result(model)
-    assert result.content["status"] == "blocked_by_guardrail"
-    assert result.content["guardrail"]["violations"] == ["exceeds_max_change", "lockout", "confirmation_not_met"]
-    details = result.content["guardrail"]["details"]
-    assert details[0]["earliest_checkin"] is None and "±200 kcal" in details[0]["text"]
-    assert details[1]["earliest_checkin"] == details[2]["earliest_checkin"] == "2026-12-07"
-    assert not [m for m in outbox.sent if m.buttons]  # nothing to approve
+    assert result.content["status"] == "open"
+    advice = result.content["advice"]
+    assert [a["violation"] for a in advice] == ["exceeds_max_change", "lockout", "confirmation_not_met"]
+    assert advice[0]["earliest_checkin"] is None and "±200 kcal" in advice[0]["text"]
+    assert advice[1]["earliest_checkin"] == advice[2]["earliest_checkin"] == "2026-12-07"
     assert phases.targets(phase, clock.now().date())["avg_daily_target_kcal"] == 2300
 
 
@@ -230,16 +230,21 @@ async def test_a_counter_equal_to_the_proposal_changes_nothing(phase, api, clock
     assert "already" in outbox.texts[-1]
 
 
-async def test_a_blocked_counter_leaves_the_proposal_open_and_says_why(phase, api, clock, model, outbox):
+async def test_a_counter_without_room_for_carbs_leaves_the_proposal_open_with_options(phase, api, clock, model,
+                                                                                    outbox):
+    """-1100 leaves the rest day 1200 kcal, under protein and fat's 1318.59
+    (see test_advisory_proposals): the largest decrease that fits is -981."""
     await two_c_weeks(phase, api, clock, model)
     pid, report = await counter_tap(phase, outbox)
 
-    await phase.on_message("+300")
+    await phase.on_message("-1100")
 
     assert proposals.get(phase, pid)["status"] == "open"
     blocked = proposals.listing(phase, "blocked_by_guardrail")[0]
     assert blocked["counter_of"] == pid and blocked["source"] == "user_counter"
-    assert "±200 kcal" in outbox.texts[-1] and "still open" in outbox.texts[-1]
+    text = outbox.texts[-1]
+    assert "carbs" in text and "-981 kcal a day instead" in text and "still open" in text
+    assert "±200 kcal" not in text  # the rules are advice, not a reason it can't apply
     assert not outbox.sent[-1].buttons
     assert not [e for e in outbox.edits if e.ref == report.ref]
 

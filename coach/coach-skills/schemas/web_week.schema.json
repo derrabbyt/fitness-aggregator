@@ -9,7 +9,7 @@
     "iso_week": { "type": "string", "pattern": "^[0-9]{4}-W[0-9]{2}$" },
     "proposal": {
       "type": "object",
-      "description": "A proposal, read-only. change: what it changes in plain words. guardrail.details: one line per failed guardrail, written by code, with the first check-in that could pass it (null when waiting doesn't help). applied_on: the day an approved change applied. mfp_goal_after_kcal: the MyFitnessPal goal approving an open proposal would set. avg_daily_target_kcal: the average daily target before and after (an open calorie change: now and if approved today; an approved one: as applied).",
+      "description": "A proposal, read-only. change: what it changes in plain words. guardrail.details: one line per failed guardrail, written by code, with the first check-in that could pass it (null when waiting doesn't help); on the user's own request or counter, which only arithmetic blocks, they are the coach's advice unless the status is blocked_by_guardrail. applied_on: the day an approved change applied. mfp_goal_after_kcal: the MyFitnessPal goal approving an open proposal would set. avg_daily_target_kcal: the average daily target before and after (an open calorie change: now and if approved today; an approved one: as applied).",
       "required": ["id", "type", "source", "status", "based_on_week", "change", "delta_kcal", "new_values", "reason", "agent_disagrees", "user_reason", "created_at", "decided_at", "guardrail", "applied_on", "mfp_goal_after_kcal", "avg_daily_target_kcal"],
       "additionalProperties": false,
       "properties": {
