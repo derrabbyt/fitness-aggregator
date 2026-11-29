@@ -41,24 +41,25 @@ async def test_the_chat_offers_the_context_and_profile_tools(coach, model):
     assert "set_week_sport_load" not in names
 
 
-async def test_the_chat_keeps_a_short_recent_history(coach, model, clock):
-    for i in range(5):
+async def test_the_model_sees_the_last_twenty_turns_of_the_last_three_days(coach, model, clock):
+    for i in range(12):
         model.script(reply(f"answer {i}"))
         await coach.on_message(f"question {i}")
+        clock.advance(minutes=5)
 
     history = model.requests[-1].history
-    assert [(t.role, t.text) for t in history] == [
-        ("user", "question 1"),
-        ("assistant", "answer 1"),
-        ("user", "question 2"),
-        ("assistant", "answer 2"),
-        ("user", "question 3"),
-        ("assistant", "answer 3"),
-    ]
+    assert len(history) == 20
+    assert (history[0].role, history[0].text) == ("user", "question 1")
+    assert (history[-1].role, history[-1].text) == ("assistant", "answer 10")
 
-    clock.advance(days=1)
+    clock.advance(days=2, hours=23)  # question 11 was asked 2 days and 23 hours ago
+    model.script(reply("still here"))
+    await coach.on_message("two days later")
+    assert model.requests[-1].history[-2].text == "question 11"
+
+    clock.advance(days=3, minutes=1)  # everything is older than 3 days now
     model.script(reply("fresh"))
-    await coach.on_message("new day")
+    await coach.on_message("much later")
 
     assert model.requests[-1].history == ()
 

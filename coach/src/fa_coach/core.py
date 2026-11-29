@@ -19,7 +19,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import phases, views
+from . import chat_log, phases, views
 from .ask import Answer, ask
 from .db import Database
 from .ports import ApiClient, Buttons, ChatTurn, Clock, Edit, Image, ModelClient, Outbox, Send
@@ -55,12 +55,25 @@ class Coach:
         # The user's message being handled right now (None in jobs), so tools
         # such as add_context_note store the user's words unchanged.
         self.current_message: str | None = None
+        # When the user's message being handled came in (None otherwise):
+        # what the coach says meanwhile is its reply, kept in the chat log.
+        self._replying_to: datetime.datetime | None = None
 
     # --- inputs --------------------------------------------------------------
 
     async def on_message(self, text: str, now: datetime.datetime | None = None) -> None:
+        """A text message from the user (typed, or a voice note's transcript).
+        It and every reply to it go into the chat log (chat_log.py)."""
         now = now or self.clock.now()
         text = text.strip()
+        chat_log.record(self, now, "user", text)
+        self._replying_to = now
+        try:
+            await self._handle_message(text, now)
+        finally:
+            self._replying_to = None
+
+    async def _handle_message(self, text: str, now: datetime.datetime) -> None:
         if text.startswith("/"):
             name, _, args = text[1:].partition(" ")
             command = self.registry.commands.get(name.split("@")[0].lower())
@@ -204,6 +217,8 @@ class Coach:
     # --- outputs -------------------------------------------------------------
 
     def say(self, text: str, buttons: Buttons = (), ref: str | None = None) -> None:
+        if self._replying_to is not None:
+            chat_log.record(self, self._replying_to, "assistant", text)
         self.outbox.put(Send(text, buttons, ref))
 
     def edit(self, ref: str, text: str, buttons: Buttons = ()) -> None:

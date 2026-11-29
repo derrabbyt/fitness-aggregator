@@ -179,7 +179,9 @@ delete their block from the override, `users/anna.env` and `state/users/anna/`.
 - **Chat:** free text goes to the model with the coach-chat and context-log
   skills. Context (sick, travel, camp week, creatine) is stored as a dated,
   tagged context note in your words; preferences go into the profile. Memory:
-  the last 3 exchanges from the last 12 hours.
+  the model sees the last 10 exchanges from the last 3 days; every message and
+  reply is kept in the chat log (`chat_log` in `state/coach/coach.db`, for
+  audits, not shown on the web).
 - **Live reads:** the chat model can also read MFP and Hevy live through the
   api's MCP tools on `:8001` (what was eaten on a day, a food search, a Hevy
   workout), for looking things up only. The allowlist
