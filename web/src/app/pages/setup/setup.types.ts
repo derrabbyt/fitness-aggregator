@@ -38,12 +38,10 @@ export interface MessagingView {
   editable: boolean;
   weekly_checkin: { day: Weekday; time: string } | null;
   evening_reminder_time: string | null;
-  max_unprompted_messages_per_day: number | null;
   soft_floor_min_days: number | null;
 }
 
-export type MessagingField = 'weekly_checkin' | 'evening_reminder_time' | 'max_unprompted_messages_per_day'
-  | 'soft_floor_min_days';
+export type MessagingField = 'weekly_checkin' | 'evening_reminder_time' | 'soft_floor_min_days';
 
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 

@@ -8,9 +8,8 @@ Table `reviews` (migrations/25_reviews.sql).
   facts=, text=, now=, buttons=(), ref=None)`: stores the review and sends
   `text` in Telegram, once per (kind, key); returns the new review's id, or
   None when that key was already sent (nothing is sent then). Reviews are
-  messages the user expects, like the weekly check-in, so they don't count
-  toward the daily message limit (`messaging.send(..., exempt=True)`, kind
-  "<kind>-review"). `key` is the caller's: unique within the kind and stable
+  messages the user expects, like the weekly check-in, so they go out right
+  away (`messaging.send`, kind "<kind>-review"). `key` is the caller's: unique within the kind and stable
   across retries (e.g. block: "<phase id>:<block n>", phase:
   "<phase id>:week-10" / "<phase id>:end", photo: the photo set's date).
 - `model_text(coach, skill, facts, facts_schema, now, phase=None, images=())`:
@@ -78,7 +77,7 @@ def send(
     )
     if cur.rowcount != 1:
         return None
-    messaging.send(coach, text, now, kind=f"{kind}-review", buttons=buttons, ref=ref, exempt=True)
+    messaging.send(coach, text, now, kind=f"{kind}-review", buttons=buttons, ref=ref)
     return cur.lastrowid
 
 

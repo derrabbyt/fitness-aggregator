@@ -18,14 +18,15 @@ backlog floods in after a deploy or an erase):
   message for anything else is held back for the weekly report instead.
 - A possible reset: code appends the "was this a reset?" question and the
   `mark_reset` / `not_a_reset` buttons (one row per exercise) and sends the
-  message exempt from the daily limit (urgent). Without a usable model
+  message right away (urgent). Without a usable model
   answer, the question goes out on its own. A tap claims the question once:
   `mark_reset` starts a new baseline from that session; either tap removes
   that exercise's buttons and adds the outcome to the message.
-- Other messages count toward the daily limit; past it they're deferred.
+- Other messages go into the evening bundle (`messaging.bundle`).
 
 Model tools for the chat: `mark_baseline_reset` (technique / ROM change,
-exercise swap) and `set_exercise_paused` (injury: the skills offer a pause,
+exercise swap; one per exercise and day), `unmark_baseline_reset` (its undo;
+"Not a reset" also removes a reset recorded meanwhile for that session) and `set_exercise_paused` (injury: the skills offer a pause,
 the user decides).
 """
 
@@ -101,8 +102,8 @@ async def _feedback(coach: "Coach", phase: dict[str, Any] | None, session_id: st
             messaging.defer(coach, day, text, SKILL, now)
         return
     if not resets:
-        if text and not messaging.send(coach, text, now, kind=SKILL, ref=_ref(session_id)):
-            messaging.defer(coach, day, text, SKILL, now)
+        if text:
+            messaging.bundle(coach, day, text, now, kind=SKILL)
         return
     with coach.db.transaction():
         for ex in resets:
@@ -116,7 +117,7 @@ async def _feedback(coach: "Coach", phase: dict[str, Any] | None, session_id: st
     coach.db.execute("INSERT OR REPLACE INTO training_feedback (session_id, ref, text, sent_at) VALUES (?, ?, ?, ?)",
                      (session_id, _ref(session_id), full, now.isoformat(timespec="seconds")))
     messaging.send(coach, full, now, kind="reset-question", buttons=_buttons(coach, session_id),
-                   ref=_ref(session_id), exempt=True)
+                   ref=_ref(session_id))
 
 
 async def _model_text(coach: "Coach", phase: dict[str, Any] | None, judged: dict[str, Any], now: datetime.datetime) -> str:
@@ -206,6 +207,9 @@ async def _answer(coach, ref_id: str, status: str, now: datetime.datetime) -> No
         if claimed and status == "reset":
             progression.mark_reset(coach, question["exercise_id"], Date.fromisoformat(question["session_date"]), now,
                                    session_id=question["session_id"], reason="big drop: marked as a reset")
+        if claimed and status == "not_reset":  # also undoes a reset recorded for it meanwhile (e.g. from a note)
+            progression.unmark_resets_of_session(coach, question["exercise_id"], question["session_id"],
+                                                 Date.fromisoformat(question["session_date"]))
     session_id = question["session_id"]
     message = coach.db.one("SELECT * FROM training_feedback WHERE session_id = ?", (session_id,))
     if message is None:
@@ -257,6 +261,36 @@ async def mark_baseline_reset(coach, args: dict[str, Any], now: datetime.datetim
             "reason": args["reason"], "new_baseline_session_date": first,
             "say": f"New baseline for {known['title']} from "
                    f"{'the session on ' + first if first else 'the next session'}."}
+
+
+@registry.tool(
+    "unmark_baseline_reset",
+    "Undo a baseline reset the user says wasn't one (\"don't reset triceps after all\"): removes the exercise's "
+    "reset of `from_date` (the day it was marked from; default its latest), and its history is compared as usual "
+    "again. No tap needed. The lift page lists the resets with their days.",
+    {
+        "type": "object",
+        "properties": {
+            "exercise_id": {"type": "string"},
+            "from_date": {"type": "string", "format": "date"},
+        },
+        "required": ["exercise_id"],
+        "additionalProperties": False,
+    },
+)
+async def unmark_baseline_reset(coach, args: dict[str, Any], now: datetime.datetime) -> dict[str, Any]:
+    known = _known(coach, args["exercise_id"])
+    try:
+        day = Date.fromisoformat(args["from_date"]) if "from_date" in args else None
+    except ValueError:
+        raise ToolError("from_date must be YYYY-MM-DD") from None
+    removed = progression.unmark_reset(coach, args["exercise_id"], day)
+    if not removed:
+        there = [r["from_date"] for r in progression.resets(coach, args["exercise_id"])]
+        raise ToolError(f"{known['title']} has no reset from {day.isoformat() if day else 'any day'}; "
+                        f"its resets: {', '.join(there) or 'none'}")
+    return {"exercise_id": args["exercise_id"], "name": known["title"], "removed": removed,
+            "say": f"{known['title']}: the reset from {removed[0]['from_date']} is undone; compared as usual."}
 
 
 @registry.tool(

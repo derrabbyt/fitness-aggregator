@@ -59,7 +59,7 @@ import statistics
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
-from . import cut, daycheck, history
+from . import cut, daycheck, history, macro_room
 
 if TYPE_CHECKING:
     from .core import Coach
@@ -134,7 +134,7 @@ def _phase(row) -> dict[str, Any]:
         "status": row["status"],
         "start_date": row["start_date"],
         "end_date": row["end_date"],
-        "setup": json.loads(row["setup"]),
+        "setup": current_setup(json.loads(row["setup"])),
         "first_change_applied": row["first_change_applied_at"] is not None,
         "started_at": row["started_at"],
         "ended_at": row["ended_at"],
@@ -170,6 +170,19 @@ def params_on(coach: "Coach", day: Date) -> dict[str, Any]:
 
 
 # --- setup history ----------------------------------------------------------------
+
+
+# Setup values that no longer exist (coach-control 06: the daily message limit).
+# Setups stored before keep them; they are dropped when read.
+OBSOLETE_LOGISTICS = ("max_unprompted_messages_per_day",)
+
+
+def current_setup(setup: dict[str, Any]) -> dict[str, Any]:
+    """`setup` (nested, as stored) without the obsolete values."""
+    logistics = setup.get("logistics")
+    if isinstance(logistics, dict) and any(k in logistics for k in OBSOLETE_LOGISTICS):
+        setup = {**setup, "logistics": {k: v for k, v in logistics.items() if k not in OBSOLETE_LOGISTICS}}
+    return setup
 
 
 def flat_setup(setup: dict[str, Any]) -> dict[str, Any]:
@@ -225,7 +238,7 @@ def params_for(skills, phase_id: str, setup: dict[str, Any]) -> dict[str, Any]:
     logistics = setup.get("logistics") or {}
     if logistics.get("soft_floor_min_days") is not None:
         activity["soft_floor_min_days"] = logistics["soft_floor_min_days"]
-    for key in ("weekly_checkin", "evening_reminder_time", "max_unprompted_messages_per_day"):
+    for key in ("weekly_checkin", "evening_reminder_time"):
         if logistics.get(key) is not None:
             merged["messaging"][key] = logistics[key]
     if setup.get("fat_g_per_kg_start") is not None:
@@ -526,7 +539,7 @@ def _setup(row) -> dict[str, Any]:
         "id": row["id"],
         "phase_id": row["phase_id"],
         "status": row["status"],
-        "values": json.loads(row["setup_values"]),
+        "values": current_setup(json.loads(row["setup_values"])),
         "preview": json.loads(row["preview"]) if row["preview"] else None,
         "preview_no": row["preview_no"],
         "turns": json.loads(row["turns"]),
@@ -595,7 +608,8 @@ def preview(coach: "Coach", setup: dict[str, Any], now: datetime.datetime) -> di
     """The week-1 preview of a complete setup (phase_setup schema): average
     daily target and the MFP goal it sets (base + surplus, `mfp_goal_for`), targets by day type, macros, and
     the targets row confirm stores. Raises ValueError if the numbers don't
-    work out (e.g. no room for carbs)."""
+    work out: `macro_room.NoRoom`, with the options that would fit, when
+    protein and fat leave no room for carbs."""
     from .features import training_plan
 
     p = params_for(coach.skills, setup["phase_id"], setup)
@@ -627,12 +641,12 @@ def preview(coach: "Coach", setup: dict[str, Any], now: datetime.datetime) -> di
     typical_run = statistics.median(runs) * p["activity"]["run_kcal_discount"] if runs else None
     rest = base + surplus
     weight = setup["starting_trend_weight_kg"]
+    # carbs >= 0 on the rest day (the lowest target, so the average too), else what would fit
+    for kcal, what in ((rest, "the rest-day target"), (average, "the average daily target")):
+        if (problem := macro_room.problem(p, weight, kcal, what)) is not None:
+            raise macro_room.NoRoom(problem, macro_room.start_options(p, setup, base, rest, weight))
     at_average = macros(p, average, weight)
-    if at_average["carbs_g"] < 0:
-        raise ValueError("protein and fat alone exceed the average daily target; check the values")
     goal = mfp_goal_for(p, base, surplus, weight)
-    if goal["carbs_g"] < 0:
-        raise ValueError("protein and fat alone exceed the rest-day target; check the values")
     return {
         "phase_id": setup["phase_id"],
         "phase_name": p.get("name", setup["phase_id"]),

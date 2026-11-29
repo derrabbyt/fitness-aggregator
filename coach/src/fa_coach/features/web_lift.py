@@ -23,7 +23,8 @@ checked by the tools' schemas and refusals carry their words. Counts / not
 counted and pause reuse Setup › Exercises' commands (ticket 12):
 `setup/exercises/classify {exercise_id, classification}` and
 `setup/exercises/pause {exercise_id, paused, reason?}`; this module adds
-`lift/reset {exercise_id, reason, date?}` (`mark_baseline_reset`).
+`lift/reset {exercise_id, reason, date?}` (`mark_baseline_reset`) and its undo
+`lift/unreset {exercise_id, from_date?}` (`unmark_baseline_reset`).
 """
 
 import datetime
@@ -137,3 +138,11 @@ async def reset(coach, body: dict[str, Any], now: datetime.datetime) -> Any:
     if body.get("date"):
         args["date"] = body["date"]
     return await views.run_tool(coach, "mark_baseline_reset", args, now)
+
+
+@registry.web_command("lift/unreset")
+async def unreset(coach, body: dict[str, Any], now: datetime.datetime) -> Any:
+    args = {"exercise_id": views.field(body, "exercise_id")}
+    if body.get("from_date"):
+        args["from_date"] = body["from_date"]
+    return await views.run_tool(coach, "unmark_baseline_reset", args, now)

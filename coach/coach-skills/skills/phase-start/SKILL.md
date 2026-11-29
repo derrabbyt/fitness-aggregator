@@ -51,7 +51,8 @@ the input:
    - optional time goal (`time_goal_weeks`), photos on/off, waist at start; record null when
      the user has none
    - logistics: weekly check-in day and time (`logistics.weekly_checkin`, e.g. `sun 18:00`),
-     evening reminder time, daily message limit, what "a while" means for the step floor
+     evening reminder time (also when the day's non-urgent messages go out together), what
+     "a while" means for the step floor
      (`logistics.soft_floor_min_days`)
    - the training plan is the saved one (`get_training_plan`); changes go through
      `update_training_plan`
@@ -68,7 +69,10 @@ the input:
    repeat or compute any of these numbers; reply with one short line
    (e.g. what the first weeks look like, per the phase skill) or nothing. A cut's `warning`
    (aggressive, or a goal past moderate or capped) is worth one plain sentence; offer the
-   suggested level if the user wants to change it.
+   suggested level if the user wants to change it. If `start_phase` returns
+   `previewed: false`, protein and fat leave no room for carbs: say so in one line, offer its
+   `options` (e.g. a smaller deficit or a level that fits), record the user's choice and call
+   `start_phase` again.
 3. **PS-CONFIRM** – Nothing changes until the user taps confirm. Confirm makes the phase
    active, stores its targets, sets the MyFitnessPal goal and marks the phase's first change
    as applied. Edit returns here: record the changed values and call `start_phase` again.

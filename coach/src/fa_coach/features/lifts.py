@@ -5,8 +5,8 @@
   `counts` or `excluded` (its judgement): at phase start (phase-start skill,
   which shows the list), when a new exercise first shows up in a synced
   session during a phase (the `new-exercises` job asks the new-exercise
-  skill, which classifies it and tells the user; the message counts toward
-  the daily limit and goes to the weekly report when the limit is reached),
+  skill, which classifies it and tells the user in the evening bundle,
+  `messaging.bundle`),
   and in chat when the user flips one. Until classified, an exercise counts.
 - Model tools: `classify_exercises`, `get_tracked_exercises`. Baseline resets
   and pauses are written through progression.mark_reset / set_paused
@@ -127,5 +127,4 @@ async def new_exercises(coach, now: datetime.datetime) -> None:
         return
     if not answer.text:
         return
-    if not messaging.send(coach, answer.text, now, kind="new-exercise"):
-        messaging.defer(coach, today, answer.text, "new-exercise", now)
+    messaging.bundle(coach, today, answer.text, now, kind="new-exercise")

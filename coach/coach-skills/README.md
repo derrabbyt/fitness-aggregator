@@ -52,7 +52,7 @@ result as `params` inside the facts.
 | Weekly check-in, step 2 | weekly-report | facts, verdict, proposal result, changes applied, deferred items, due | `coach_message` |
 | Evening (after reminder time, active phase only) | evening-recap | `daily_facts` (evening) | `coach_message` |
 | Lifting session synced (with or without a phase) | training-feedback | `daily_facts` (training) | `coach_message` |
-| Unclassified exercise in a synced session (during a phase) | new-exercise | new exercises + those already classified, tool `classify_exercises` | text (counts toward the daily limit, else deferred to the weekly report) |
+| Unclassified exercise in a synced session (during a phase) | new-exercise | new exercises + those already classified, tool `classify_exercises` | text (into the evening message with the day's other non-urgent notes) |
 | End of training block (every `reviews.block_weeks` weeks from the phase start; `end_block` ends one early) | block-review | `block_facts` | `coach_message` (code sends `text` once, no buttons; its own summary without a usable answer) |
 | Every `reviews.phase_review_every_weeks` weeks from the phase start, and every phase end (confirming the end card) | phase-review (the phase's skill in the prefix) | `phase_summary` | `coach_message` (code sends `text` once, its own summary without a usable answer; code makes a calibration proposal per drifted value and sends its card after the review) |
 | Photo set received (active phase, photos on; no new photo for `photo_review.SETTLE`) | photo-review | the new set + the like-for-like set code picked (images), latest estimate, waist trend | `photo_review` (code stores the estimate, sends `notes` + the range as the photo review; code sends the body-fat advice) |
@@ -110,7 +110,7 @@ changes the schema, the skills that reference it, the examples, and reruns
 | `data.implausible_intake_factor` | 2 × the day's target; code asks **Real** / **Typo, I'll fix it in MFP** | SPEC asks about implausible entries (e.g. 12,000 kcal) without a threshold |
 | `data.partial_day_share` | 0.5 × the median of the other logged days within 3 days either side (the day's target when fewer than 3); code asks **That's all I ate** / **I'll log the rest** | MFP can't tell a partly logged day (e.g. 158 kcal) from a complete one; unconfirmed, such a day is left out of the maintenance estimate, logging completeness and adherence (user decision 2026-11-10: the user confirms days, the coach never writes to MFP) |
 | `training.deload_min_lifts_declining`, `training.decline_sessions_for_deload` | 2 counting lifts, 2 sessions in a row | SPEC says "several lifts declining" |
-| `training.big_drop_pct_ask_reset` | 15 (% estimated-1RM drop vs the best recent session) | when code asks "was this a reset?" (training feedback; buttons, exempt from the daily limit) |
+| `training.big_drop_pct_ask_reset` | 15 (% estimated-1RM drop vs the best recent session) | when code asks "was this a reset?" (training feedback; buttons, sent right away) |
 | `training.rep_range` | 4–20 | a session's performance = its heaviest working set with this many reps (warm-ups never count) |
 | `training.e1rm_same_band_pct` | 1 | only when load and reps move in opposite directions: estimated 1RMs (Epley) within ±1 % are "same" (more load or reps and neither less is always improved) |
 | `training.bodyweight_same_load_kg` | 1.0 | bodyweight lifts: a change in effective load that comes only from bodyweight is the same load unless the 7-day trend moved by at least 1 kg since the compared session (user decision) |

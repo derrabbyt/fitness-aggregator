@@ -14,9 +14,8 @@ Once a day, at the evening reminder time (setup value
    `deferred_to_weekly` items are stored for the weekly report
    (`messaging.deferred`).
 
-Both messages count toward the daily message limit (`messaging.send`). A
-reminder or recap held back by the limit is stored as a deferred item instead. In the
-glycogen window the facts carry no weight values, so the recap can't comment
+Both messages go into the day's bundle (`messaging.bundle`), which goes out
+right after this job, with whatever else was held today. In the glycogen window the facts carry no weight values, so the recap can't comment
 on weight.
 """
 
@@ -53,9 +52,7 @@ async def evening(coach, now: datetime.datetime) -> None:
     missing = _missing(record)
     if missing:
         if p["messaging"].get("missing_log_reminders_per_day", 1) > 0:
-            text = _reminder(missing)
-            if not messaging.send(coach, text, now, kind=REMINDER):
-                messaging.defer(coach, today, text, REMINDER, now)
+            messaging.bundle(coach, today, _reminder(missing), now, kind=REMINDER)
         return
     if day_questions.ask_today(coach, now):  # today's intake is in question: ask, no recap
         return
@@ -97,8 +94,7 @@ async def _recap(coach, phase: dict[str, Any], p: dict[str, Any], record: dict[s
         messaging.defer(coach, today, item, SKILL, now)
     text = answer.data["text"].strip()
     if answer.data["send"] and text:
-        if not messaging.send(coach, text, now, kind=SKILL):
-            messaging.defer(coach, today, text, SKILL, now)
+        messaging.bundle(coach, today, text, now, kind=SKILL)
 
 
 def daily_facts(coach, phase: dict[str, Any], p: dict[str, Any], record: dict[str, Any],

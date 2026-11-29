@@ -8,7 +8,7 @@ same reasons.
 Uses the worked example of test_weekly_checkin: the reverse starts Mon 9 Nov
 2026 with Monday 09:00 check-ins, base maintenance 2536 at 9,000 average
 steps, surplus -236, run discount 0.75, wrestling 600 kcal, lifting 300 kcal,
-evening reminder 20:30, 2 messages a day, step-floor window 5 days, the
+evening reminder 20:30 (also when the day's bundle goes out), step-floor window 5 days, the
 default step goal 10,000.
 """
 
@@ -35,7 +35,7 @@ async def test_setup_lists_the_sections_with_one_line_summaries(phase):
     assert s["phase_active"] is True
     assert s["phase_targets"]["summary"] == "Reverse into bulk · week 1 · step goal 10,000"
     assert s["activity"]["summary"] == "Runs 75 % · wrestling 600 kcal · lifting 300 kcal"
-    assert s["messaging"]["summary"] == "Check-in Mon 09:00 · reminder 20:30 · 2 messages a day"
+    assert s["messaging"]["summary"] == "Check-in Mon 09:00 · evening message 20:30"
 
 
 async def test_before_any_phase_setup_says_so_and_nothing_is_editable(coach):
@@ -123,7 +123,6 @@ async def test_messaging_shows_when_the_coach_writes(phase):
         "editable": True,
         "weekly_checkin": {"day": "mon", "time": "09:00"},
         "evening_reminder_time": "20:30",
-        "max_unprompted_messages_per_day": 2,
         "soft_floor_min_days": 5,
     }
 
@@ -131,7 +130,6 @@ async def test_messaging_shows_when_the_coach_writes(phase):
 @pytest.mark.parametrize("field, value, shown", [
     ("weekly_checkin", "sun 18:00", {"day": "sun", "time": "18:00"}),
     ("evening_reminder_time", "21:15", "21:15"),
-    ("max_unprompted_messages_per_day", 3, 3),
     ("soft_floor_min_days", 4, 4),
     ("evening_reminder_time", None, None),
 ])
@@ -157,13 +155,13 @@ async def test_a_new_check_in_day_moves_the_check_in_week(phase):
     ({"field": "weekly_checkin", "value": "sunday 18:00"},
      "logistics.weekly_checkin: 'sunday 18:00' does not match "
      "'^(mon|tue|wed|thu|fri|sat|sun) ([01][0-9]|2[0-3]):[0-5][0-9]$'"),
-    ({"field": "max_unprompted_messages_per_day", "value": 0},
-     "logistics.max_unprompted_messages_per_day: 0 is less than the minimum of 1"),
     ({"field": "soft_floor_min_days", "value": "five"},
      "logistics.soft_floor_min_days: 'five' is not of type 'integer', 'null'"),
     ({"field": "step_goal", "value": 8000},
-     "'step_goal' isn't a messaging value (weekly_checkin, evening_reminder_time, "
-     "max_unprompted_messages_per_day, soft_floor_min_days)."),
+     "'step_goal' isn't a messaging value (weekly_checkin, evening_reminder_time, soft_floor_min_days)."),
+    ({"field": "max_unprompted_messages_per_day", "value": 2},
+     "'max_unprompted_messages_per_day' isn't a messaging value (weekly_checkin, evening_reminder_time, "
+     "soft_floor_min_days)."),
     ({"field": "evening_reminder_time"}, "value is missing."),
 ])
 async def test_a_bad_messaging_value_is_refused_with_its_reason(phase, body, reason):
@@ -223,13 +221,21 @@ async def test_the_same_change_again_points_to_the_open_proposal(phase, outbox):
     assert len([m for m in outbox.sent if m.buttons]) == 1
 
 
+async def test_an_out_of_range_activity_value_still_gets_a_card_with_the_range_as_advice(phase, outbox):
+    result = await phase.command("setup/activity", {"values": {"run_kcal_discount": 1.5}})
+
+    stored = proposals.get(phase, result["proposal"]["id"])
+    assert stored["status"] == "open" and [a["violation"] for a in stored["advice"]] == ["out_of_range"]
+    card = [m for m in outbox.sent if m.buttons][-1]
+    assert "The coach advises against it" in card.text and "run_kcal_discount = 1.5 is outside 0–1" in card.text
+
+
 @pytest.mark.parametrize("values, reason", [
-    ({"run_kcal_discount": 1.5}, "Runs counted 150 % is outside 0–100 %. Values inside those ranges could pass."),  # the web takes a percentage
     ({"lifting_kcal_per_session": -10},
-     "lifting_kcal_per_session = -10 is outside 0–2000. Values inside those ranges could pass."),
+     "lifting_kcal_per_session = -10 can't be counted: it must be a number of 0 or more."),
     ({"soft_step_floor": 8000},
      "soft_step_floor isn't a calibration value (run_kcal_discount, wrestling_kcal_per_session, "
-     "lifting_kcal_per_session). Values inside those ranges could pass."),
+     "lifting_kcal_per_session)."),
     ({"run_kcal_discount": "high"}, "new_values/run_kcal_discount: 'high' is not of type 'number'"),
     ({"run_kcal_discount": 0.75}, "Those are the current values; nothing to change."),
     ({}, "values must name at least one activity value."),
@@ -248,7 +254,7 @@ async def test_no_web_edit_changes_targets_or_the_mfp_goal(phase, api):
     before = phases.targets(phase)
 
     await phase.command("setup/step-goal", {"step_goal": 12000})
-    await phase.command("setup/messaging", {"field": "max_unprompted_messages_per_day", "value": 1})
+    await phase.command("setup/messaging", {"field": "evening_reminder_time", "value": "21:00"})
     await phase.command("setup/activity", {"values": {"lifting_kcal_per_session": 250}})
 
     assert phases.targets(phase) == before

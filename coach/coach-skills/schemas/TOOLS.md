@@ -41,17 +41,19 @@ unreachable (then the tools are missing for a while).
 
 | Tool | Input | What code does |
 | --- | --- | --- |
-| `propose_change` | `type`, `delta_kcal` or `new_values`, `reason`, `source`, `based_on_week`, `is_phase_first_change`, `counter_of`, `returning_rejected_proposal_id`, `agent_disagrees` | Runs guardrails (below). Stores a `proposal` with status `open` or `blocked_by_guardrail` and returns it with `guardrail.violations`. Never applies anything. |
+| `propose_change` | `type`, `delta_kcal` or `new_values`, `reason`, `source`, `based_on_week`, `is_phase_first_change`, `counter_of`, `returning_rejected_proposal_id`, `agent_disagrees` | Runs guardrails (below). Stores a `proposal` with status `open` or `blocked_by_guardrail` and returns it with `guardrail.violations`. The user's own request or counter is never blocked by a guardrail: it opens a card, and the rules it breaks come back as `advice` (on the card as the coach's advice); only `invalid_values` (arithmetic) blocks it, and then `options` says what would fit. Never applies anything. |
 | `add_rejection_reason` | `proposal_id`, `reason` | Stores `user_reason` on a rejected proposal. |
 | `add_context_note` | `context_note` without `id` / `created_at` / `text` | Stores the note with the user's message as `text` (unchanged); returns the stored note. A heavy sport week is a note tagged `sport_load` covering those days. |
 | `delete_context_note` | `id` | Removes a wrong note (e.g. a `sport_load` week that wasn't heavy after all). |
-| `mark_baseline_reset` | `exercise_id`, `reason` (`technique_change`/`rom_change`/`exercise_swap`/`other`), `date` (default today) | The exercise's first session on or after `date` starts a new baseline (not judged, no PR); returns that session's date (null = the next session). The training-feedback reset buttons do the same for their session. |
+| `mark_baseline_reset` | `exercise_id`, `reason` (`technique_change`/`rom_change`/`exercise_swap`/`other`), `date` (default today) | The exercise's first session on or after `date` starts a new baseline (not judged, no PR); returns that session's date (null = the next session). The training-feedback reset buttons do the same for their session. One reset per exercise and day (a repeat changes nothing). |
+| `unmark_baseline_reset` | `exercise_id`, `from_date` (default the latest reset's day) | Removes that reset; the history is compared as usual again. No tap. The **Not a reset** button also removes a reset recorded for that session or day in the meantime. |
 | `set_exercise_paused` | `exercise_id`, `paused`, `reason` | Injury pause on/off, only after the user agreed (an injury note alone never pauses). A paused exercise is logged but not judged: no PR, stall, reset question or progression vote. |
 | `classify_exercises` | `exercises`: [{`exercise_id`, `classification` (`counts`/`excluded`), `reason`}] | Stores the model's classification (or the user's flip) per exercise; the id must be in the synced Hevy history. Only counting lifts decide `progression_met`, stalls and the deload signal; excluded ones are logged and their PRs named. Unclassified exercises count. |
 | `set_session_status` | `date` (this or last week), `status` (`skipped`/`done`/`extra`/`clear`), `session_id` (planned session) or `type` + `name` (extra), `extra_id` (clear an extra); for done/extra kcal: `kcal` (the user's number only) or `activity` + `duration_min`, and `kcal_estimate` only when code can't estimate | One day only: a planned session skipped or done, an extra session, or a report undone. kcal order: the user's `kcal` (always wins, `reported`); code's estimate = `activity.met_by_activity` MET × current 7-day trend weight × hours (`estimated`); the model's own `kcal_estimate` when code can't (unknown activity, no trend weight; `model_estimate`). Wrestling and lifting without the user's kcal count their setup values. Missing duration → the tool says to ask once (or pass it if the description makes it obvious). Returns that day and `reported` {kcal, kcal_source, kcal_counted, say}. |
 | `update_training_plan` | `days` (weekday → full session list), `exercise_lists` (name → items or null), optional `from` | Lasting change: a new plan version from `from` (default today, this week at the earliest); earlier days keep their plan. Returns the new plan. |
 | `record_setup_value` | `key` (a `phase_setup` property, `logistics.<key>` for logistics), `value` | During a phase setup: stores the value as soon as it's given, validated against `phase_setup.schema.json` and the phase's params (fat within `macros.fat_g_per_kg_min..max`, week-1 increase within `start.week1_increase_kcal`); returns what's still needed (`exercise_classification` while an exercise in the Hevy history isn't classified). During an active phase: changes logistics, photos, time goal, waist at start, step goal, block weeks from today (`applies_from`; earlier days keep their values); calibration values are refused (proposal), start values are fixed. |
-| `start_phase` | – | Builds the setup from the recorded values, validates it, stores it as pending and returns a **week-1 preview** computed by code (average daily target, MFP goal, daily targets by day type, macros). Code sends the preview card with `confirm_phase_start` / `edit_phase_start`; the phase starts only on confirm (atomic claim, once); code then sets the MFP goal once and adds to the card whether MFP shows it (no model tool can set the MFP goal). |
+| `revert_setup_value` | `key` | The active phase's latest change of that value goes back to the value before: a direct change (`record_setup_value`) is removed, no tap; a change that came with new targets is recorded back through `record_setup_value`. Refused when the value is as set at phase start. |
+| `start_phase` | – | Builds the setup from the recorded values, validates it, stores it as pending and returns a **week-1 preview** computed by code (average daily target, MFP goal, daily targets by day type, macros). When protein and fat alone leave no room for carbs on the rest day it returns `{previewed: false, problem, options}` instead (not an error; options as for `propose_change`, plus `smaller_deficit` with `deficit_kcal` and `levels_that_fit` for a cut, `higher_start` otherwise). Code sends the preview card with `confirm_phase_start` / `edit_phase_start`; the phase starts only on confirm (atomic claim, once); code then sets the MFP goal once and adds to the card whether MFP shows it (no model tool can set the MFP goal). |
 | `confirm_day` | `date` (today or earlier), `kind` (`complete`: a low day is all the user ate; `real`: a high day is not a typo) | Stores a day confirmation at the day's synced kcal (the coach never writes to MFP). A confirmed day counts normally: a suspected partial day is then in the totals, logging completeness, adherence and the maintenance estimate. The confirmation lapses when the day's kcal change in MFP (code checks the day again). Refused when no food is logged that day. The day-question buttons **That's all I ate** and **Real** do the same. |
 | `request_phase_end` | `mode` (`end` or `undo`), `reason` | `end`: only when the user asks to end the active phase without starting a new one. Sends a confirm card with `confirm_phase_end` / `cancel_phase_end`; changes nothing itself. Confirm (atomic claim, once) ends the phase: its last day is yesterday, no target from today, open proposals withdrawn, weekly check-ins, evening reminders and measurement reminders stop, training feedback and day questions keep running; the phase stays in the history. Ended on its start day, it is erased instead (the card says so). `/endphase` sends the same card. `undo`: only when the user's message explicitly asks to undo or erase a phase. The card is about the active phase, else the latest ended one, and lists what Confirm deletes with counts (the phase and its setup, targets, proposals, weekly verdicts and reports); Confirm deletes them in one transaction, other phases and the days' day questions and confirmations stay. The MFP goal is never touched. |
 | `end_block` | `reason` | Only when the user says their training block is done: ends the current block today (the next starts tomorrow and runs `block_weeks` weeks) and sends the block review right away (stored once). Refused without an active phase or when a block already ended today. |
@@ -76,7 +78,11 @@ are handled by code directly; the model is only called afterwards if a reply nee
 
 ## `propose_change` guardrails (code)
 
-A proposal is `blocked_by_guardrail` if any of these hold:
+Code checks all of these on every proposal. The coach's own proposals (`weekly_decision`,
+`phase_review`) are `blocked_by_guardrail` if any of them hold. The user's own (`user_request`,
+`user_counter`) are blocked only by `invalid_values` (arithmetic): every other violation is
+stored the same way but the proposal stays `open`, with the violations in `advice` (the card
+lists them under "The coach advises against it"; one tap applies it).
 
 1. `calorie_change` and `|delta_kcal| > decisions.max_change_kcal`, unless `is_phase_first_change`
    and the delta is within the phase's start range → `exceeds_max_change`.
@@ -93,9 +99,14 @@ A proposal is `blocked_by_guardrail` if any of these hold:
    `decisions.rejected_return_weeks` usable weeks since the rejection still pointed that way
    → `rejected_return_too_early`.
 5. `based_on_week` was unusable → `week_unusable`; weekly adherence failed → `adherence_gate`.
-6. `calibration_change` with out-of-range values (`phase_setup.schema.json` ranges) or keys
-   other than `run_kcal_discount`, `wrestling_kcal_per_session`,
-   `lifting_kcal_per_session` → `invalid_values`.
+6. `calibration_change` with out-of-range values (`phase_setup.schema.json` ranges) →
+   `out_of_range`; keys other than `run_kcal_discount`, `wrestling_kcal_per_session`,
+   `lifting_kcal_per_session`, or a value below 0 → `invalid_values`. Any change that leaves
+   the rest-day target (the MFP goal, the lowest target) less than protein × 4 + fat × 9 kcal
+   (carbs below 0, so also a target of 0 or less) → `invalid_values`, and the result carries
+   `options`: `smaller_change` (`delta_kcal`, the largest change that fits) and, when fat is
+   above its floor, `fat_at_floor` (`fat_g_per_kg`, and `delta_kcal`: as asked if it fits there,
+   else the largest that does). Protein has no range, so no protein option.
 7. `weekly_decision` only (the verdict's own proposal; user requests and counters keep
    1–5): the direction must be the one the phase's scenario calls for (reverse_bulk: C
    increase, E decrease, every other scenario no calorie change), and the size the one the
