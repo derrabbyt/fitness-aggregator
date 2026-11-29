@@ -30,7 +30,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
-from .. import body_fat, cut, phases, progression
+from .. import body_fat, cut, macro_room, phases, progression
 from ..ask import ToolError
 from ..ports import Button, ChatTurn, ModelError
 from ..registry import registry
@@ -314,7 +314,10 @@ def validate_value(coach, phase_id: str, key: str, value: Any) -> list[str]:
     "When every setup value is recorded: code validates the setup, stores it as pending and returns the "
     "week-1 preview (average daily target, the MyFitnessPal goal it will set, daily targets on rest / lifting / "
     "run / wrestling days, macros). Code then sends the preview card with the numbers, the glycogen-window note "
-    "and confirm / edit buttons right after your reply. Nothing starts until the user taps confirm.",
+    "and confirm / edit buttons right after your reply. Nothing starts until the user taps confirm. When protein "
+    "and fat alone leave no room for carbs it returns {previewed: false, problem, options} instead (what would "
+    "fit: a smaller deficit and the levels that fit, fat at its floor, ...): offer those, record the user's choice "
+    "and call it again.",
     {"type": "object", "properties": {}, "additionalProperties": False},
 )
 async def start_phase(coach, args: dict[str, Any], now: datetime.datetime) -> dict[str, Any]:
@@ -338,6 +341,8 @@ async def start_phase(coach, args: dict[str, Any], now: datetime.datetime) -> di
             plan = cut.plan(p, full)
             full["deficit_kcal"] = plan["deficit_kcal"]
         result = phases.preview(coach, full, now)
+    except macro_room.NoRoom as exc:  # not an error: the model offers what would fit
+        return {"previewed": False, "problem": exc.problem, "options": exc.options}
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
     if plan is not None:

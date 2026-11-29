@@ -23,7 +23,7 @@
     "is_phase_first_change": { "type": "boolean", "default": false },
     "new_values": {
       "type": ["object", "null"],
-      "description": "calibration_change: new activity calibration values. Ranges as in phase_setup.schema.json; code checks them (guardrail invalid_values), so a blocked proposal may hold values outside them.",
+      "description": "calibration_change: new activity calibration values. Ranges as in phase_setup.schema.json; code checks them (guardrail out_of_range: advice on the user's own proposal, a block on the coach's), so a proposal may hold values outside them. Negative values and other keys are invalid_values.",
       "additionalProperties": { "type": "number" },
       "properties": {
         "run_kcal_discount": { "type": "number" },
@@ -45,7 +45,7 @@
         "passed": { "type": "boolean" },
         "violations": {
           "type": "array",
-          "items": { "enum": ["exceeds_max_change", "lockout", "confirmation_not_met", "rejected_return_too_early", "week_unusable", "adherence_gate", "invalid_values", "size_or_direction_mismatch"] }
+          "items": { "enum": ["exceeds_max_change", "lockout", "confirmation_not_met", "rejected_return_too_early", "week_unusable", "adherence_gate", "invalid_values", "out_of_range", "size_or_direction_mismatch"] }
         },
         "details": {
           "type": "array",
@@ -62,6 +62,25 @@
           }
         }
       }
+    },
+    "advice": {
+      "type": "array",
+      "description": "user_request / user_counter only (else empty): the guardrails it breaks that don't block it, as the coach's advice; the card lists them under \"The coach advises against it\" and one tap still applies it. Same items as guardrail.details, without the hard invalid_values (arithmetic: carbs >= 0 on the rest-day target; values that aren't values), the only violation that blocks the user's own proposal.",
+      "items": {
+        "type": "object",
+        "required": ["violation", "text", "earliest_checkin"],
+        "additionalProperties": false,
+        "properties": {
+          "violation": { "type": "string" },
+          "text": { "type": "string" },
+          "earliest_checkin": { "type": ["string", "null"], "format": "date" }
+        }
+      }
+    },
+    "options": {
+      "type": "array",
+      "description": "Only in propose_change's result (not stored) when there's no room for carbs: what would fit, each {option, text, ...}: smaller_change / larger_change (delta_kcal), fat_at_floor (fat_g_per_kg, delta_kcal). The model offers them.",
+      "items": { "type": "object", "required": ["option", "text"] }
     }
   },
   "allOf": [

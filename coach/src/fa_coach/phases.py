@@ -59,7 +59,7 @@ import statistics
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
-from . import cut, daycheck, history
+from . import cut, daycheck, history, macro_room
 
 if TYPE_CHECKING:
     from .core import Coach
@@ -595,7 +595,8 @@ def preview(coach: "Coach", setup: dict[str, Any], now: datetime.datetime) -> di
     """The week-1 preview of a complete setup (phase_setup schema): average
     daily target and the MFP goal it sets (base + surplus, `mfp_goal_for`), targets by day type, macros, and
     the targets row confirm stores. Raises ValueError if the numbers don't
-    work out (e.g. no room for carbs)."""
+    work out: `macro_room.NoRoom`, with the options that would fit, when
+    protein and fat leave no room for carbs."""
     from .features import training_plan
 
     p = params_for(coach.skills, setup["phase_id"], setup)
@@ -627,12 +628,12 @@ def preview(coach: "Coach", setup: dict[str, Any], now: datetime.datetime) -> di
     typical_run = statistics.median(runs) * p["activity"]["run_kcal_discount"] if runs else None
     rest = base + surplus
     weight = setup["starting_trend_weight_kg"]
+    # carbs >= 0 on the rest day (the lowest target, so the average too), else what would fit
+    for kcal, what in ((rest, "the rest-day target"), (average, "the average daily target")):
+        if (problem := macro_room.problem(p, weight, kcal, what)) is not None:
+            raise macro_room.NoRoom(problem, macro_room.start_options(p, setup, base, rest, weight))
     at_average = macros(p, average, weight)
-    if at_average["carbs_g"] < 0:
-        raise ValueError("protein and fat alone exceed the average daily target; check the values")
     goal = mfp_goal_for(p, base, surplus, weight)
-    if goal["carbs_g"] < 0:
-        raise ValueError("protein and fat alone exceed the rest-day target; check the values")
     return {
         "phase_id": setup["phase_id"],
         "phase_name": p.get("name", setup["phase_id"]),

@@ -6,6 +6,15 @@ proposal, and applies it only after the user's tap. The model only asks.
   `open` or `blocked_by_guardrail` (with violations and, per violation, what
   failed and when it could pass). An identical open proposal is returned
   instead (`referenced: True`), not duplicated. Never applies anything.
+- The user's own proposals (`USER_SOURCES`: user_request, user_counter) are
+  advisory (coach-control spec): the guardrails they break are stored the
+  same way but don't block them; they stay `open` and the proposal's
+  `advice` lists them (the card: "The coach advises against"). Only `HARD`
+  violations block them: arithmetic (carbs >= 0 on the rest day, so a target
+  above 0; `macro_room`) and values that aren't values (unknown keys, a
+  negative calibration value). A proposal without room for carbs comes back
+  with `options` (what would fit; not stored). The coach's own proposals
+  (weekly_decision, phase_review) block on every violation.
 - `approve(coach, id, now)`: one atomic claim; the change applies exactly
   once (targets, then the MFP goal through `mfp_goal.set_once`: sent once,
   read back, never retried). A second tap returns None. A calibration change
@@ -37,7 +46,9 @@ Guardrails (coach-skills/schemas/TOOLS.md):
    and fewer than decisions.rejected_return_weeks usable weeks since then
    still pointing that way.
 5. week_unusable / adherence_gate: the week the proposal is based on.
-6. invalid_values: calibration values outside phase_setup's ranges.
+6. out_of_range: calibration values outside phase_setup's ranges.
+   invalid_values (HARD): keys that aren't calibration values, negative
+   values, or no room for carbs on the rest-day target (`macro_room`).
 7. size_or_direction_mismatch (weekly_decision only): the direction the
    scenario calls for and the step size the trend calls for
    (`_size_or_direction`).
@@ -49,7 +60,7 @@ import json
 import secrets
 from typing import TYPE_CHECKING, Any
 
-from . import mfp_goal, phases, weekly_facts
+from . import macro_room, mfp_goal, phases, weekly_facts
 
 if TYPE_CHECKING:
     from .core import Coach
@@ -65,6 +76,9 @@ SCENARIO_DIRECTION = {"reverse_bulk": {"C": "increase", "E": "decrease"},
 STEP_TOLERANCE_KCAL = 25
 CALIBRATION_KEYS = phases.CALIBRATION_KEYS
 DECIDED = ("approved", "rejected", "superseded")
+# The user's own proposals: guardrails are advice, only HARD violations block.
+USER_SOURCES = ("user_request", "user_counter")
+HARD = ("invalid_values",)
 
 
 class ProposalError(ValueError):
@@ -103,8 +117,12 @@ def propose(coach: "Coach", spec: dict[str, Any], now: datetime.datetime) -> dic
 
     based_on = spec.get("based_on_week") or (original or {}).get("based_on_week") or _latest_week(coach, phase)
     violations, details = _guardrails(coach, phase, spec, based_on, original, now)
+    room = None if "invalid_values" in violations else _no_room(coach, phase, spec, now.date())
+    if room is not None:
+        violations, details = ["invalid_values", *violations], [room["detail"], *details]
+    blocking = [v for v in violations if v in HARD] if spec["source"] in USER_SOURCES else violations
     proposal_id = f"p_{secrets.token_hex(4)}"
-    status = "blocked_by_guardrail" if violations else "open"
+    status = "blocked_by_guardrail" if blocking else "open"
     with coach.db.transaction():
         coach.db.execute(
             "INSERT INTO proposals (id, phase_row_id, type, source, status, based_on_week, reason, delta_kcal,"
@@ -121,7 +139,32 @@ def propose(coach: "Coach", spec: dict[str, Any], now: datetime.datetime) -> dic
                              (now.isoformat(timespec="seconds"), original["id"]))
     if original is not None and status == "open":
         close_cards(coach, original["id"], f"↪️ Replaced by your counter ({describe_change(get(coach, proposal_id))}).")
-    return get(coach, proposal_id)
+    stored = get(coach, proposal_id)
+    return {**stored, "options": room["options"]} if room is not None else stored
+
+
+def _no_room(coach, phase, spec, today: Date) -> dict[str, Any] | None:
+    """{detail, options} when the change leaves the rest-day target (the MFP
+    goal, the lowest target) no room for carbs, else None."""
+    current = phases.targets(coach, today)
+    if current is None:
+        return None
+    p = phases.params(coach)
+    weight = phases.macro_reference_weight(coach, phase, today)
+    rest = current["base_maintenance_kcal"] + current["surplus_kcal"]
+    if spec["type"] == "calorie_change":
+        after = rest + round(spec["delta_kcal"])
+        options = macro_room.change_options(p, weight, rest, round(spec["delta_kcal"]))
+    else:
+        new = _calibrated(coach, phase, spec["new_values"], current, today)
+        after = new["base_maintenance_kcal"] + current["surplus_kcal"]
+        options = macro_room.fat_floor_as_is(p, weight, after)
+    problem = macro_room.problem(p, weight, after)
+    if problem is None:
+        return None
+    text = (f"With this change {problem}. A target needs room for carbs, so this can't apply; the options say "
+            "what would fit.")
+    return {"detail": {"violation": "invalid_values", "text": text, "earliest_checkin": None}, "options": options}
 
 
 def _identical(coach, phase, kind: str, delta, values) -> dict[str, Any] | None:
@@ -145,9 +188,11 @@ def _guardrails(coach, phase, spec, based_on: str | None, original, now) -> tupl
     p = phases.params(coach)
     found: list[tuple[str, str, Date | None]] = []
     if spec["type"] == "calibration_change":
-        bad = _invalid_values(coach, spec["new_values"])
+        bad, outside = _invalid_values(coach, spec["new_values"])
         if bad:
-            found.append(("invalid_values", "; ".join(bad) + ". Values inside those ranges could pass.", None))
+            found.append(("invalid_values", "; ".join(bad) + ".", None))
+        if outside:
+            found.append(("out_of_range", "; ".join(outside) + ". Values inside those ranges could pass.", None))
         return _pack(found)
 
     d = p["decisions"]
@@ -263,19 +308,24 @@ def _verdicts(coach, phase, based_on: str | None) -> list[dict[str, Any]]:
     return weekly_facts.previous_verdicts(coach, before, phase["id"])
 
 
-def _invalid_values(coach, values: dict[str, Any]) -> list[str]:
+def _invalid_values(coach, values: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """(values that can't apply at all: unknown keys, not a number, below 0;
+    values outside phase_setup's ranges)."""
     ranges = coach.skills.schema("phase_setup")["properties"]
-    bad = []
+    bad, outside = [], []
     for key, value in values.items():
         if key not in CALIBRATION_KEYS:
             bad.append(f"{key} isn't a calibration value ({', '.join(CALIBRATION_KEYS)})")
             continue
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
+            bad.append(f"{key} = {value} can't be counted: it must be a number of 0 or more")
+            continue
         errors = coach.skills.errors({key: value}, "phase_setup")
-        if any(e.startswith(f"{key}:") for e in errors) or not isinstance(value, (int, float)):
+        if any(e.startswith(f"{key}:") for e in errors):
             rule = ranges[key]
             low = rule.get("exclusiveMinimum", rule.get("minimum"))
-            bad.append(f"{key} = {value} is outside {low}–{rule.get('maximum')}")
-    return bad
+            outside.append(f"{key} = {value} is outside {low}–{rule.get('maximum')}")
+    return bad, outside
 
 
 # --- check-in dates ----------------------------------------------------------------------
@@ -595,6 +645,7 @@ def describe_change(p: dict[str, Any]) -> str:
 
 def _proposal(row) -> dict[str, Any]:
     violations = json.loads(row["violations"])
+    details = json.loads(row["details"])
     return {
         "id": row["id"],
         "type": row["type"],
@@ -611,5 +662,7 @@ def _proposal(row) -> dict[str, Any]:
         "returning_rejected_proposal_id": row["returning_rejected_proposal_id"],
         "agent_disagrees": row["agent_disagrees"],
         "user_reason": row["user_reason"],
-        "guardrail": {"passed": not violations, "violations": violations, "details": json.loads(row["details"])},
+        "guardrail": {"passed": not violations, "violations": violations, "details": details},
+        # the rules a user's own proposal breaks without being blocked: the coach's advice on its card
+        "advice": [d for d in details if d["violation"] not in HARD] if row["source"] in USER_SOURCES else [],
     }

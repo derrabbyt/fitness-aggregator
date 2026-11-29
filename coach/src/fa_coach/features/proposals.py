@@ -221,8 +221,7 @@ async def counter_reply(coach, text: str, now: datetime.datetime) -> bool:
     elif result["status"] == "open":
         send_card(coach, result)
     else:
-        lines = [f"{proposals.describe_change(result)} can't pass the guardrails yet, so nothing changes:"]
-        lines += [f"- {d['text']}" for d in result["guardrail"]["details"]]
+        lines = [f"{proposals.describe_change(result)} can't apply, so nothing changes:", *options_lines(result)]
         lines.append(f"Your proposal of {proposals.describe_change(original)} is still open; reply with another "
                      "number or use its buttons.")
         coach.say("\n".join(lines))
@@ -245,10 +244,27 @@ def _goal_line(coach, proposal: dict[str, Any]) -> str:
     return f"\n{proposals.mfp_goal_line(kcal)}" if kcal is not None else ""
 
 
+def advice_lines(result: dict[str, Any]) -> str:
+    """The rules a user's own proposal breaks, as the coach's advice (it still applies on a tap)."""
+    if not result.get("advice"):
+        return ""
+    return "\nThe coach advises against it:" + "".join(f"\n- {a['text']}" for a in result["advice"])
+
+
+def options_lines(result: dict[str, Any]) -> list[str]:
+    """Why a proposal can't apply (only arithmetic blocks the user's own) and what would fit."""
+    lines = [f"- {d['text']}" for d in result["guardrail"]["details"] if d["violation"] in proposals.HARD]
+    if result.get("options"):
+        lines.append("What would fit:")
+        lines += [f"- {o['text']}" for o in result["options"]]
+    return lines
+
+
 def send_card(coach, result: dict[str, Any]) -> None:
     """The card of a new open proposal, with approve / reject / counter."""
     ref = f"proposal:{result['id']}"
     text = f"Proposal: {proposals.describe_change(result)}. {result['reason']}"
+    text += advice_lines(result)
     if result["agent_disagrees"]:
         text += f"\nMy view: {result['agent_disagrees']}"
     text += _goal_line(coach, result)
@@ -283,9 +299,12 @@ PROPOSE_SCHEMA = {
 
 @registry.tool(
     "propose_change",
-    "Propose a calorie or calibration change. Code runs every guardrail and stores it as open (the user gets a card "
-    "with approve / reject / counter buttons) or blocked_by_guardrail with each violation and when it could pass. "
-    "It never applies anything; an identical open proposal is returned instead of a new one.",
+    "Propose a calorie or calibration change the user asked for. Code runs every guardrail, but the user's own "
+    "request or counter is never blocked by one: it is stored as open, the user gets a card with approve / reject / "
+    "counter buttons, and the rules it breaks come back as `advice` (the card lists them as the coach's advice). "
+    "Only arithmetic blocks it (blocked_by_guardrail, violation invalid_values): protein and fat alone above the "
+    "rest-day target, or values that aren't values; `options` then says what would fit (a smaller change, fat at "
+    "its floor): offer those. It never applies anything; an identical open proposal is returned instead of a new one.",
     PROPOSE_SCHEMA,
 )
 async def propose_change(coach, args: dict[str, Any], now: datetime.datetime) -> dict[str, Any]:
