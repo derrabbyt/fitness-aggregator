@@ -7,7 +7,7 @@
 **Status:** ready-for-agent
 
 - [x] Tests: non-urgent items held until evening and sent as one message; urgent sent immediately; nothing dropped (the day question case)
-- [ ] Tests green
+- [x] Tests green
 
 ## Comments
 
