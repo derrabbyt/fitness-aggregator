@@ -77,15 +77,16 @@
     },
     "maintenance_estimate": {
       "type": "object",
-      "description": "The setup's estimate at the start, and the back-calculated one now as base maintenance (as weekly_facts targets.maintenance_estimate).",
-      "required": ["at_start_kcal", "base_kcal", "window_weeks", "updated_on", "excluded_weeks"],
+      "description": "The setup's estimate at the start, the back-calculated one now as base maintenance (as weekly_facts targets.maintenance_estimate), and the back-calculation's inputs.",
+      "required": ["at_start_kcal", "base_kcal", "window_weeks", "updated_on", "excluded_weeks", "back_calculation"],
       "additionalProperties": false,
       "properties": {
-        "at_start_kcal": { "type": ["number", "null"] },
+        "at_start_kcal": { "type": ["number", "null"], "description": "All-in maintenance recorded at the phase start (the user's value wins)." },
         "base_kcal": { "type": ["number", "null"] },
         "window_weeks": { "type": "integer" },
         "updated_on": { "type": ["string", "null"], "format": "date" },
-        "excluded_weeks": { "type": "array", "items": { "type": "string" } }
+        "excluded_weeks": { "type": "array", "items": { "type": "string" } },
+        "back_calculation": { "$ref": "maintenance_estimate.schema.json", "description": "The raw back-calculation with its window, intake, weight change, usable weeks and the activity taken off: the model proposes a number from it." }
       }
     },
     "lifts": { "$ref": "block_facts.schema.json#/properties/lifts", "description": "As in the block review, over the whole phase so far." },

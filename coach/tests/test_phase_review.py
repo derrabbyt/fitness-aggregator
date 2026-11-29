@@ -129,6 +129,26 @@ async def test_ending_a_phase_reviews_it_and_asks_what_comes_next(phase, make_co
     assert len(phase_requests(model)) == 1 and len(phase_reviews(coach)) == 1
 
 
+async def test_the_review_hands_the_model_the_maintenance_back_calculation(phase, make_coach, clock, model, outbox):
+    """Ended after four weeks with no phase data synced: the back-calculation
+    still rests on the diet weeks before the start (12 Oct - 8 Nov, 2000 kcal,
+    -1.5 kg: 2536 kcal), no counted activity there, so base 2536. The model
+    gets every input to propose its own number."""
+    coach = reviewer(make_coach)
+    await coach.on_message("/endphase", at("2026-12-07", 10))
+    model.script(reply_json(message("Maintenance looks like about 2,500.")))
+    await confirm(coach, outbox, at("2026-12-07", 11))
+
+    [request] = phase_requests(model)
+    assert coach.skills.errors(request.input, "phase_summary") == []
+    estimate = request.input["maintenance_estimate"]
+    assert (estimate["at_start_kcal"], estimate["base_kcal"]) == (2536, 2536)
+    calc = estimate["back_calculation"]
+    assert (calc["start"], calc["end"], calc["usable_weeks"]) == ("2026-10-12", "2026-11-08", 4)
+    assert (calc["avg_intake_kcal"], calc["weight_change_kg"], calc["value"]) == (2000, -1.5, 2536)
+    assert (calc["activity"]["avg_counted_kcal"], calc["activity"]["base_kcal"]) == (0, 2536)
+
+
 async def test_with_photos_the_review_compares_the_phase_start_set_with_the_latest(phase, make_coach, clock, model,
                                                                                    outbox):
     coach = reviewer(make_coach)

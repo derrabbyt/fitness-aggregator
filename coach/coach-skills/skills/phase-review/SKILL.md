@@ -21,9 +21,13 @@ day). Take every number as given (CORE-NO-MATH).
 3. **PR-TRAINING** – The strength trend over the phase (`training.strength_trend`), lifts
    improving / holding / declining (`lifts`: `change_pct`, statuses), PRs, stalls.
    Baseline resets explain short histories. In a cut, holding is success.
-4. **PR-MAINTENANCE** – The estimate at the start (`at_start_kcal`) vs the
-   back-calculated base now (`base_kcal`, `window_weeks`), in one line; it's a rough
-   number. Null: not enough usable weeks yet.
+4. **PR-MAINTENANCE** – The estimate at the start (`at_start_kcal`, all-in) vs code's
+   back-calculation now (`back_calculation`: its window, average intake, weight change,
+   usable weeks; `base_kcal` is it with the counted activity taken off). Then propose your
+   own all-in number with one line of reasoning (what skews code's: water or glycogen
+   after a diet change, a short or unusual window), also when code has no value (say it's
+   rough). It's words only: if the user wants it, they say so in the chat; their number
+   always wins.
 5. **PR-BODY** – Waist start vs now (reported, not a trigger). With photos on: the
    body-fat estimates over the phase (`body_fat_estimates`; the user's own win), with the
    caveat that only like-for-like photo sets compare well. With `photos_compared`, the

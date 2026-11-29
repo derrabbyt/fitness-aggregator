@@ -251,24 +251,21 @@ def _latest_bf(coach, end: Date) -> dict[str, Any] | None:
     return {"low_pct": latest["pct"], "high_pct": latest["pct"], "source": latest["source"], "date": latest["date"]}
 
 
-def maintenance_base(coach, end: Date, p) -> dict[str, Any]:
-    """The back-calculated estimate as base maintenance (its window's average
-    counted activity taken off); the weeks after the estimate's window up to
-    `end` were left out (glycogen window or unusable)."""
-    from .features import training_plan
-
-    estimate = phases.maintenance_estimate(coach, end, p)
+def maintenance_base(coach, end: Date, p, estimate: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The back-calculated estimate (`estimate`, else computed) as base
+    maintenance (its window's average counted activity taken off); the weeks
+    after the estimate's window up to `end` were left out (glycogen window or
+    unusable)."""
+    estimate = estimate or phases.maintenance_estimate(coach, end, p)
     if estimate["value"] is None:
         return {"base_kcal": None, "window_weeks": 0, "updated_on": None, "excluded_weeks": []}
-    first, last = Date.fromisoformat(estimate["start"]), Date.fromisoformat(estimate["end"])
-    activity = statistics.fmean(training_plan.counted_activity_on(coach, d, p["activity"])["kcal"]
-                                for d in weekdata.dates(first, last))
+    last = Date.fromisoformat(estimate["end"])
     excluded = []
     week_end = end
     while week_end > last:
         excluded.append(iso_week(week_end))
         week_end -= 7 * DAY
-    return {"base_kcal": round(estimate["value"] - activity), "window_weeks": estimate["weeks"],
+    return {"base_kcal": estimate["activity"]["base_kcal"], "window_weeks": estimate["usable_weeks"],
             "updated_on": estimate["end"], "excluded_weeks": sorted(excluded)}
 
 

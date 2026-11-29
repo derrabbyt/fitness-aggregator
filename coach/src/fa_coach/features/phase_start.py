@@ -167,7 +167,7 @@ def setup_state(coach, setup: dict[str, Any], now: datetime.datetime) -> dict[st
         "status": setup["status"],
         "recorded": _flat(setup["values"]),
         "still_needed": still_needed(coach, setup["phase_id"], setup["values"], now.date()),
-        "prefill": phases.prefill(coach, setup["phase_id"], now),
+        "prefill": phases.prefill(coach, setup["phase_id"], now, setup["values"]),
         "exercises": progression.exercises(coach, lifts.history_start(now.date()), now.date()),
         "plan_exercise_lists": {name: [i["text"] for i in items]
                                 for name, items in training_plan.exercise_lists(coach, now.date()).items()},
