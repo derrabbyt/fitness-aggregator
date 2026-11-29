@@ -5,7 +5,7 @@ The model's window (`chat_history`, test_chat.py) is separate and short."""
 
 from fa_coach import chat_log
 from fa_coach.registry import Registry
-from fakes import reply
+from fakes import FakeTranscriber, reply
 
 
 def logged(coach) -> list[tuple[str, str]]:
@@ -82,3 +82,12 @@ async def test_answers_to_taps_are_logged(make_coach):
     await coach.on_button("ok", "card-1")
 
     assert logged(coach) == [("assistant", "Done: card-1.")]
+
+
+async def test_a_voice_note_is_logged_as_the_users_text(make_coach, model):
+    coach = make_coach(transcriber=FakeTranscriber("how am I doing?"))
+    model.script(reply("On track."))
+
+    await coach.on_voice(b"ogg bytes")
+
+    assert logged(coach) == [("user", "how am I doing?"), ("assistant", "On track.")]

@@ -182,6 +182,12 @@ delete their block from the override, `users/anna.env` and `state/users/anna/`.
   the model sees the last 10 exchanges from the last 3 days; every message, yours
   and the coach's, is kept in the chat log (`chat_log` in `state/coach/coach.db`, for
   audits, not shown on the web).
+- **Voice notes:** voice notes and audio files are transcribed with the same
+  whisper.cpp binary and model as the food bot (`WHISPER_CLI`, default
+  `whisper-cli`; `WHISPER_MODEL`, default the image's
+  `/usr/local/share/whisper-cpp/models/ggml-small.bin`; language
+  auto-detected) and handled as typed text. The reply starts with a one-line
+  quote of what it heard (`🎤 "…"`); a failed transcription says so.
 - **Live reads:** the chat model can also read MFP and Hevy live through the
   api's MCP tools on `:8001` (what was eaten on a day, a food search, a Hevy
   workout), for looking things up only. The allowlist

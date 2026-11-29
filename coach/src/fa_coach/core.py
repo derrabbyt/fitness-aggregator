@@ -1,9 +1,10 @@
 """The Coach core: the one seam tests drive (spec, "Coach core").
 
-Inputs: `sync`, `run_due_jobs`, `on_message`, `on_photo`, `on_button`, and
+Inputs: `sync`, `run_due_jobs`, `on_message`, `on_voice`, `on_photo`, `on_button`, and
 for the web page `view`, `refresh`, `command` (views.py) and `photo`.
 Outputs: `Send` / `Edit` items in the outbox, plus state in the database.
-Dependencies are injected: api client, model client, clock, outbox.
+Dependencies are injected: api client, model client, clock, outbox, and the
+transcriber for voice notes.
 Model tasks run through `coach.ask(...)` (ask.py): the prompt layout, the
 tool-call loop and schema-validated JSON output live there.
 
@@ -13,6 +14,7 @@ registered in `registry.py`. Handlers get the Coach itself and use
 `coach.edit()`.
 """
 
+import dataclasses
 import datetime
 import logging
 from collections.abc import Iterable, Sequence
@@ -22,13 +24,18 @@ from typing import Any
 from . import chat_log, phases, views
 from .ask import Answer, ask
 from .db import Database
-from .ports import ApiClient, Buttons, ChatTurn, Clock, Edit, Image, ModelClient, Outbox, Send
+from .ports import (
+    ApiClient, Buttons, ChatTurn, Clock, Edit, Image, ModelClient, Outbox, Outgoing, Send, Transcriber,
+)
 from .registry import Registry, default_registry
 from .skills import SkillsPackage
 
 logger = logging.getLogger("fa-coach")
 
 NO_CHAT_YET = "I can't chat yet. Commands: {commands}"
+VOICE_UNAVAILABLE = "🎤 I can't take voice notes here. Please type it instead."
+VOICE_EMPTY = "🎤 I couldn't understand that voice note."
+VOICE_FAILED = "🎤 I couldn't transcribe that voice note. Please type it instead."
 
 
 class Coach:
@@ -42,6 +49,7 @@ class Coach:
         outbox: Outbox,
         skills: SkillsPackage | None = None,
         registry: Registry | None = None,
+        transcriber: Transcriber | None = None,
     ):
         self.db = Database(db_path)
         # The coach's state directory (state/coach): the database and stored files such as photos.
@@ -50,6 +58,7 @@ class Coach:
         self.model = model
         self.clock = clock
         self.outbox = outbox
+        self.transcriber = transcriber
         self.skills = skills or SkillsPackage()
         self.registry = registry if registry is not None else default_registry()
         # The user's message being handled right now (None in jobs), so tools
@@ -90,6 +99,29 @@ class Coach:
         finally:
             self.current_message = None
         self.say(NO_CHAT_YET.format(commands=self._command_list()))
+
+    async def on_voice(self, audio: bytes, now: datetime.datetime | None = None) -> None:
+        """A voice note: transcribed, then handled as typed text (`on_message`).
+        The first message of the reply starts with a one-line quote of what
+        was heard."""
+        if self.transcriber is None:
+            self.say(VOICE_UNAVAILABLE)
+            return
+        try:
+            heard = " ".join((await self.transcriber.transcribe(audio)).split())
+        except Exception:
+            logger.exception("transcribing a voice note failed")
+            self.say(VOICE_FAILED)
+            return
+        if not heard:
+            self.say(VOICE_EMPTY)
+            return
+        quote = _QuotingOutbox(self.outbox, f'🎤 "{heard}"')
+        self.outbox = quote
+        try:
+            await self.on_message(heard, now)
+        finally:
+            self.outbox = quote.inner
 
     async def on_photo(self, data: bytes, caption: str | None = None, now: datetime.datetime | None = None) -> None:
         now = now or self.clock.now()
@@ -230,3 +262,18 @@ class Coach:
 
     def _command_list(self) -> str:
         return ", ".join(f"/{name}" for name in sorted(self.registry.commands))
+
+
+class _QuotingOutbox:
+    """Puts `line` above the first message sent through it."""
+
+    def __init__(self, inner: Outbox, line: str):
+        self.inner = inner
+        self.line = line
+        self.quoted = False
+
+    def put(self, item: Outgoing) -> None:
+        if not self.quoted and isinstance(item, Send):
+            item = dataclasses.replace(item, text=f"{self.line}\n{item.text}")
+            self.quoted = True
+        self.inner.put(item)
