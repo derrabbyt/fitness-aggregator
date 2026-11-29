@@ -185,11 +185,51 @@ def set_paused(coach: "Coach", exercise_id: str, paused: bool, reason: str | Non
 def mark_reset(coach: "Coach", exercise_id: str, from_date: Date, now: datetime.datetime, *,
                session_id: str | None = None, reason: str | None = None) -> None:
     """The first session of the exercise on or after `from_date` (or the
-    given session) starts a new baseline."""
+    given session) starts a new baseline. One reset per exercise and day: a
+    second one for the same day changes nothing (resets() lists them)."""
+    if coach.db.value("SELECT 1 FROM baseline_resets WHERE exercise_id = ? AND from_date = ?",
+                      (exercise_id, from_date.isoformat())):
+        return
     coach.db.execute(
         "INSERT INTO baseline_resets (exercise_id, from_date, session_id, reason, created_at) VALUES (?, ?, ?, ?, ?)",
         (exercise_id, from_date.isoformat(), session_id, reason, now.isoformat(timespec="seconds")),
     )
+
+
+def resets(coach: "Coach", exercise_id: str) -> list[dict[str, Any]]:
+    """The exercise's baseline resets {from_date, session_id, reason}, oldest first."""
+    return [dict(r) for r in coach.db.all("SELECT from_date, session_id, reason FROM baseline_resets"
+                                          " WHERE exercise_id = ? ORDER BY from_date, id", (exercise_id,))]
+
+
+def unmark_reset(coach: "Coach", exercise_id: str, from_date: Date | None = None) -> list[dict[str, Any]]:
+    """Removes the exercise's reset(s) of `from_date` (default: its latest
+    day with a reset); the lift is judged again without them. Returns what
+    was removed ({from_date, reason}), [] when there was none."""
+    day = from_date.isoformat() if from_date else coach.db.value(
+        "SELECT MAX(from_date) FROM baseline_resets WHERE exercise_id = ?", (exercise_id,))
+    if day is None:
+        return []
+    rows = coach.db.all("SELECT from_date, reason FROM baseline_resets WHERE exercise_id = ? AND from_date = ?"
+                        " ORDER BY id", (exercise_id, day))
+    coach.db.execute("DELETE FROM baseline_resets WHERE exercise_id = ? AND from_date = ?", (exercise_id, day))
+    # rows stored twice before resets were kept once per day come back as one
+    return [dict(r) for r in rows[:1]]
+
+
+def unmark_resets_of_session(coach: "Coach", exercise_id: str, session_id: str, session_date: Date) -> int:
+    """Removes the resets that make this session start a new baseline: one
+    given for the session, or one from a date on or before it with no
+    earlier session of the exercise in between ("Not a reset" tapped after a
+    reset was recorded for that session or day). Returns how many."""
+    day = session_date.isoformat()
+    earlier = coach.db.value(
+        "SELECT MAX(s.date) FROM lift_sessions s JOIN lift_exercises e ON e.session_id = s.id"
+        " WHERE e.exercise_id = ? AND s.date < ? AND s.id != ?", (exercise_id, day, session_id))
+    return coach.db.execute(
+        "DELETE FROM baseline_resets WHERE exercise_id = ? AND (session_id = ?"
+        " OR (session_id IS NULL AND from_date <= ? AND from_date > ?))",
+        (exercise_id, session_id, day, earlier or "0000-01-01")).rowcount
 
 
 def exercises(coach: "Coach", since: Date, until: Date) -> list[dict[str, Any]]:
