@@ -24,7 +24,7 @@ includes it in `top_set.effective_load_kg`, `status` and `is_pr`. Take `status`,
   without `new_stall` was flagged before: don't repeat it (the block review does).
 - **TF-RESET** – For exercises with `possible_reset`, code appends the question ("technique
   or range-of-motion change, or an exercise swap?") with `mark_reset` / `not_a_reset`
-  buttons below your text and sends the message even past the daily limit. Don't ask it
+  buttons below your text and sends the message right away. Don't ask it
   yourself, don't add buttons, and don't otherwise comment on that drop.
 - **TF-SKIP** – Not judged: `new_baseline` (the exercise's first session or the first after
   a reset), `not_judged` (see `not_judged_reason`: after a break, another gym, no working
@@ -40,6 +40,7 @@ includes it in `top_set.effective_load_kg`, `status` and `is_pr`. Take `status`,
 - `send: true` only for a PR, a `new_stall` or alongside a reset question. Otherwise
   `send: false`, `text: ""`, and put minor notes (a decline, a steady streak) into
   `deferred_to_weekly`. Code holds back a message sent for anything else.
-- The message counts toward the daily limit unless it carries a reset question; past the
-  limit code defers it to the weekly report.
+- Without a reset question, code holds the message for the evening message, where it goes
+  out with the day's other non-urgent notes: write it so it still reads well hours later
+  (name the session's day and exercise).
 - `buttons: []`, `urgent: false` – code decides both.

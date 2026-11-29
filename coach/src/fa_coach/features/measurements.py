@@ -13,11 +13,11 @@
   reminder time (`messaging.evening_reminder_time`), one message asks for
   what is due tomorrow morning (photos with the protocol: morning, fasted,
   unpumped); sent once per due date, unless the value already came in. A
-  missed evening (coach down, no evening time set, held back by the daily
-  message limit) is reminded once from `REMINDER_TIME` on the due day, or
-  later in the same period. The baseline photo set is due on the start date
-  and reminded that day. Reminders count toward the daily message limit
-  (`messaging.send`).
+  missed evening (coach down, no evening time set) is reminded once from
+  `REMINDER_TIME` on the due day, or later in the same period. The baseline
+  photo set is due on the start date and reminded that day. Reminders go
+  into the evening bundle (`messaging.bundle`; right away without an
+  evening time).
 - Photos sent to the chat are stored under the coach's state directory as
   `photos/<date>/<n>.jpg`, one set per day, and acknowledged. Waist values
   ("waist 84.5", or a bare "84.5" while a waist reminder is open) are stored
@@ -89,9 +89,8 @@ async def remind(coach: "Coach", now: datetime.datetime) -> None:
     today = now.date()
     p = phases.params(coach)
     # Tomorrow's check-in is announced from the evening reminder time. What is
-    # due today or earlier (the baseline set, a missed evening, one held back
-    # by the daily message limit) goes out from REMINDER_TIME, not right
-    # after midnight.
+    # due today or earlier (the baseline set, a missed evening) is reminded
+    # from REMINDER_TIME, not right after midnight.
     evening = p["messaging"].get("evening_reminder_time")
     if evening and now.time() >= datetime.time.fromisoformat(evening):
         horizon = today + datetime.timedelta(days=1)
@@ -107,14 +106,11 @@ async def remind(coach: "Coach", now: datetime.datetime) -> None:
     open_ = [(kind, due) for kind, due in sorted(latest.items(), key=lambda kv: KINDS.index(kv[0]))
              if not received_since(coach, kind, due)
              and (due > today.isoformat() or now.time() >= REMINDER_TIME)]
-    # Counts toward the daily message limit; at the limit nothing is claimed,
-    # so the reminder goes out later (on the due day; still once).
-    if not open_ or not messaging.can_send(coach, now):
-        return
+    # Non-urgent: into the evening bundle (right after this job from the evening time).
     asked = [(kind, due) for kind, due in open_
              if coach.db.once(f"measurement-reminder:{phase['id']}:{kind}:{due}", now)]
     if asked:
-        messaging.send(coach, _reminder_text(asked, today), now, kind="measurement-reminder")
+        messaging.bundle(coach, today, _reminder_text(asked, today), now, kind="measurement-reminder")
 
 
 def received_since(coach: "Coach", kind: str, day: str) -> bool:

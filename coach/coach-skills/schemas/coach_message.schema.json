@@ -29,7 +29,7 @@
     "deferred_to_weekly": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "Non-urgent observations held back for the weekly report (message limit)."
+      "description": "Minor observations held back for the weekly report."
     },
     "context_note_suggestions": {
       "type": "array",

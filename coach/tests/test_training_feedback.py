@@ -1,10 +1,11 @@
 """Training feedback (ticket 12): a newly synced lifting session gets daily
 facts (kind training) and the training-feedback skill once; PRs are named,
-a stall is flagged the first time, a big drop asks "was this a reset?" with
-buttons (exempt from the daily limit), and unremarkable sessions stay quiet.
+a stall is flagged the first time (both in the evening message), a big drop
+asks "was this a reset?" with buttons right away, and unremarkable sessions
+stay quiet.
 
 The reverse from test_weekly_checkin starts Mon 9 Nov 2026 with a bench
-history of 80 x 5 on 10 Oct; the daily message limit is 2.
+history of 80 x 5 on 10 Oct.
 """
 
 import datetime
@@ -40,19 +41,18 @@ def feedback_requests(model) -> list:
 
 
 def feedback(outbox) -> list:
-    """Training feedback messages (the photo reminder also sends on these days)."""
+    """Training feedback sent right away: the reset questions."""
     return [m for m in outbox.sent if (m.ref or "").startswith("training:")]
+
+
+def held(coach) -> list[str]:
+    """Training feedback waiting for the evening message (the photo reminder waits there too)."""
+    return [i["text"] for i in messaging.held(coach) if i["kind"] == "training-feedback"]
 
 
 def deferred(coach, day: str) -> list[str]:
     d = datetime.date.fromisoformat(day)
     return [i["text"] for i in messaging.deferred(coach, d, d)]
-
-
-def counted(coach, day: str) -> int:
-    """Training feedback messages counted toward that day's limit."""
-    return coach.db.value("SELECT COUNT(*) FROM unprompted_messages WHERE day = ? AND kind = 'training-feedback'"
-                          " AND exempt = 0", (day,))
 
 
 async def test_a_pr_is_named_once(phase, api, clock, model, outbox):
@@ -73,9 +73,7 @@ async def test_a_pr_is_named_once(phase, api, clock, model, outbox):
     ex = facts["session"]["exercises"][0]
     assert (ex["name"], ex["status"], ex["is_pr"]) == ("Bench Press", "improved", True)
     assert requests[0].output_schema == "coach_message" and requests[0].tools == ()
-    assert [m.text for m in feedback(outbox)] == ["PR: bench 82.5 × 5."]
-    assert feedback(outbox)[0].buttons == ()
-    assert counted(phase, "2026-11-12") == 1
+    assert feedback(outbox) == [] and held(phase) == ["PR: bench 82.5 × 5."]
 
 
 async def test_a_stall_is_flagged_the_first_time_only(phase, api, clock, model, outbox):
@@ -90,7 +88,7 @@ async def test_a_stall_is_flagged_the_first_time_only(phase, api, clock, model, 
     stalls = [(r.input["session"]["session_id"], r.input["session"]["exercises"][0]["new_stall"])
               for r in feedback_requests(model)]
     assert stalls == [("n2", False), ("n3", False), ("n4", True), ("n5", False)]
-    assert [m.text for m in feedback(outbox)] == ["Bench has stalled: 3 sessions at 80 × 5."]
+    assert held(phase) == ["Bench has stalled: 3 sessions at 80 × 5."]
     # the repeat goes to the weekly report, not the chat
     assert deferred(phase, "2026-11-14") == ["Bench still at 80 × 5."]
 
@@ -101,25 +99,25 @@ async def test_an_unremarkable_session_sends_nothing_and_defers_its_note(phase, 
     await lifted(phase, api, clock, "2026-11-11", session("n1", "2026-11-10", bench(80)),
                  session("n2", "2026-11-11", bench(80)))
 
-    assert len(feedback_requests(model)) == 1 and feedback(outbox) == []
+    assert len(feedback_requests(model)) == 1 and feedback(outbox) == [] and held(phase) == []
     assert deferred(phase, "2026-11-11") == ["Bench steady at 80 × 5."]
 
 
 async def reset_question(phase, api, clock, model, outbox):
     """80 x 5 on the 10th (after a break) and 11th, then 65 x 5 on the 12th: e1RM 93.33 -> 75.83,
-    18.8 % down. The day's limit is used up before the session syncs."""
+    18.8 % down. Other messages went out before the session syncs."""
     model.script(reply_json(message(send=False)), reply_json(message("Lighter bench today.")))
     await lifted(phase, api, clock, "2026-11-11", session("n1", "2026-11-10", bench(80)),
                  session("n2", "2026-11-11", bench(80)))
     clock.current = at("2026-11-12", 8)
-    while messaging.can_send(phase, clock.now()):
+    for _ in range(3):
         messaging.send(phase, "something else", clock.now(), kind="test")
     await lifted(phase, api, clock, "2026-11-12", session("n3", "2026-11-12", bench(65)))
     [card] = feedback(outbox)
     return card
 
 
-async def test_a_big_drop_asks_about_a_reset_past_the_limit_and_mark_reset_starts_a_new_baseline(
+async def test_a_big_drop_asks_about_a_reset_right_away_and_mark_reset_starts_a_new_baseline(
         phase, api, clock, model, outbox):
     card = await reset_question(phase, api, clock, model, outbox)
 
@@ -182,7 +180,7 @@ async def test_an_injury_note_does_not_pause_and_a_paused_exercise_is_not_judged
     await lifted(phase, api, clock, "2026-11-13", session("n3", "2026-11-13", bench(90)))  # would be a PR
 
     assert progression.session(phase, "n3")["exercises"][0]["status"] == "paused"
-    assert len(feedback_requests(model)) == 1 and feedback(outbox) == []  # no model call for n3
+    assert len(feedback_requests(model)) == 1 and feedback(outbox) == [] and held(phase) == []  # none for n3
 
 
 async def test_mark_baseline_reset_from_chat_starts_a_new_baseline_from_that_day(phase, api, clock, model, outbox):

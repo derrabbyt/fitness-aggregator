@@ -42,8 +42,7 @@
       "additionalProperties": false,
       "properties": {
         "weekly_checkin": { "type": ["string", "null"], "pattern": "^(mon|tue|wed|thu|fri|sat|sun) ([01][0-9]|2[0-3]):[0-5][0-9]$", "description": "Weekday and time, e.g. 'sun 18:00'." },
-        "evening_reminder_time": { "type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
-        "max_unprompted_messages_per_day": { "type": ["integer", "null"], "minimum": 1 },
+        "evening_reminder_time": { "type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$", "description": "The evening reminder, and when the day's non-urgent messages go out as one bundle (null: right away)." },
         "soft_floor_min_days": { "type": ["integer", "null"], "minimum": 1 }
       }
     }

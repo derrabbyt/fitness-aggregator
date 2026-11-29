@@ -440,12 +440,14 @@ async def test_a_new_exercise_during_the_phase_is_classified_by_the_model_and_sh
 
     await phase.run_due_jobs()
     await phase.run_due_jobs()
+    assert text not in outbox.texts  # non-urgent: in the evening message
+    await phase.run_due_jobs(datetime.datetime(2026, 11, 12, 20, 30, tzinfo=TZ))
 
     requests = [r for r in model.requests if r.task_skills == ("new-exercise",) and not r.steps]
     assert len(requests) == 1  # one task (its tool loop has a second turn), not one per job run
     assert [e["exercise_id"] for e in requests[0].input["new_exercises"]] == ["tibialis-raise"]
     assert [t["name"] for t in requests[0].tools] == ["classify_exercises"]
-    assert outbox.texts.count(text) == 1
+    assert sum(t.count(text) for t in outbox.texts) == 1
     classes = {e["exercise_id"]: e["classification"] for e in progression.exercises(phase, D(2026, 11, 1),
                                                                                        D(2026, 11, 12))}
     assert classes == {"bench-press": "counts", "tibialis-raise": "excluded"}

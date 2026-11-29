@@ -134,7 +134,7 @@ def _phase(row) -> dict[str, Any]:
         "status": row["status"],
         "start_date": row["start_date"],
         "end_date": row["end_date"],
-        "setup": json.loads(row["setup"]),
+        "setup": current_setup(json.loads(row["setup"])),
         "first_change_applied": row["first_change_applied_at"] is not None,
         "started_at": row["started_at"],
         "ended_at": row["ended_at"],
@@ -170,6 +170,19 @@ def params_on(coach: "Coach", day: Date) -> dict[str, Any]:
 
 
 # --- setup history ----------------------------------------------------------------
+
+
+# Setup values that no longer exist (coach-control 06: the daily message limit).
+# Setups stored before keep them; they are dropped when read.
+OBSOLETE_LOGISTICS = ("max_unprompted_messages_per_day",)
+
+
+def current_setup(setup: dict[str, Any]) -> dict[str, Any]:
+    """`setup` (nested, as stored) without the obsolete values."""
+    logistics = setup.get("logistics")
+    if isinstance(logistics, dict) and any(k in logistics for k in OBSOLETE_LOGISTICS):
+        setup = {**setup, "logistics": {k: v for k, v in logistics.items() if k not in OBSOLETE_LOGISTICS}}
+    return setup
 
 
 def flat_setup(setup: dict[str, Any]) -> dict[str, Any]:
@@ -225,7 +238,7 @@ def params_for(skills, phase_id: str, setup: dict[str, Any]) -> dict[str, Any]:
     logistics = setup.get("logistics") or {}
     if logistics.get("soft_floor_min_days") is not None:
         activity["soft_floor_min_days"] = logistics["soft_floor_min_days"]
-    for key in ("weekly_checkin", "evening_reminder_time", "max_unprompted_messages_per_day"):
+    for key in ("weekly_checkin", "evening_reminder_time"):
         if logistics.get(key) is not None:
             merged["messaging"][key] = logistics[key]
     if setup.get("fat_g_per_kg_start") is not None:
@@ -526,7 +539,7 @@ def _setup(row) -> dict[str, Any]:
         "id": row["id"],
         "phase_id": row["phase_id"],
         "status": row["status"],
-        "values": json.loads(row["setup_values"]),
+        "values": current_setup(json.loads(row["setup_values"])),
         "preview": json.loads(row["preview"]) if row["preview"] else None,
         "preview_no": row["preview_no"],
         "turns": json.loads(row["turns"]),

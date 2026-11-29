@@ -11,10 +11,10 @@ to the MFP diary, confirmations live in the coach.
 - Today is asked at the evening job (`ask_today`, instead of the recap). Days
   found later, by the `day-checks` syncer (the last 7 days, today left out,
   with or without a phase: confirmed days before a phase count toward the
-  maintenance estimate; without a target only partial days are asked), wait for the next unprompted message and go out
-  right after it (`messaging.after_send`).
-- Questions are unprompted messages: they count toward the daily limit, and a
-  question held back by it waits for the next message.
+  maintenance estimate; without a target only partial days are asked), are
+  asked right after that sync.
+- Questions are urgent unprompted messages (`messaging.send`): never held
+  back or bundled.
 - Chat tool `confirm_day(date, kind)` for "Tuesday was complete" / "yesterday's
   4,000 was real".
 """
@@ -67,17 +67,15 @@ def find(coach, start: Date, end: Date, now: datetime.datetime) -> None:
 
 
 def flush(coach, now: datetime.datetime) -> None:
-    """Send the pending questions, oldest day first, while the daily limit
-    allows. One whose day is no longer suspected at those kcal is dropped."""
+    """Send the pending questions, oldest day first. One whose day is no
+    longer suspected at those kcal is dropped."""
     p = phases.params(coach)
     for row in coach.db.all("SELECT * FROM day_questions WHERE status = 'pending' ORDER BY date, id"):
         status = daycheck.status(coach, Date.fromisoformat(row["date"]), p)
         if suspicion(status) != row["kind"] or round(status["kcal"]) != round(row["kcal"]):
             coach.db.execute("UPDATE day_questions SET status = 'dropped' WHERE id = ?", (row["id"],))
             continue
-        if not messaging.send(coach, _text(row, status, p, now), now, kind=KIND, buttons=_buttons(row),
-                              ref=_ref(row["id"])):
-            return
+        messaging.send(coach, _text(row, status, p, now), now, kind=KIND, buttons=_buttons(row), ref=_ref(row["id"]))
         coach.db.execute("UPDATE day_questions SET status = 'asked', asked_at = ? WHERE id = ?",
                          (now.isoformat(timespec="seconds"), row["id"]))
 
@@ -93,18 +91,11 @@ def ask_today(coach, now: datetime.datetime) -> bool:
     return True
 
 
-def _after_send(coach, kind: str, now: datetime.datetime) -> None:
-    if kind != KIND:
-        flush(coach, now)
-
-
-messaging.after_send.append(_after_send)
-
-
 @registry.syncer("day-checks", order=50)  # after the MFP sync
 async def check_recent_days(coach, now: datetime.datetime) -> None:
     end = now.date() - DAY  # today is still being logged
     find(coach, end - (LOOKBACK_DAYS - 1) * DAY, end, now)
+    flush(coach, now)
 
 
 # --- text and buttons ---------------------------------------------------------------

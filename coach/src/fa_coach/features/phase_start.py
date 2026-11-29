@@ -50,7 +50,7 @@ START = re.compile(r"(?i)^\s*(?:let'?s\s+|please\s+)?start\s+(?:the\s+|a\s+)?(.+
 CANCEL = re.compile(r"(?i)^\s*(cancel|stop|abort)(\s+(the\s+)?(setup|phase start|start))?\s*[.!]*\s*$")
 PHASE_WORDS = (("reverse", "reverse_bulk"), ("bulk", "reverse_bulk"), ("cut", "cut"), ("mainten", "maintenance"))
 
-LOGISTICS = ("weekly_checkin", "evening_reminder_time", "max_unprompted_messages_per_day", "soft_floor_min_days")
+LOGISTICS = ("weekly_checkin", "evening_reminder_time", "soft_floor_min_days")
 KEYS = ("starting_calories_kcal", "starting_trend_weight_kg", "maintenance_estimate_kcal",
         "maintenance_includes_activity", "run_kcal_discount", "wrestling_kcal_per_session",
         "lifting_kcal_per_session", "fat_g_per_kg_start", "week1_increase_kcal", "time_goal_weeks",
@@ -122,7 +122,7 @@ def _previous_values(coach, phase_id: str) -> dict[str, Any]:
         " ORDER BY updated_at DESC LIMIT 1",
         (phase_id,),
     )
-    return json.loads(row["setup_values"]) if row else {}
+    return phases.current_setup(json.loads(row["setup_values"])) if row else {}
 
 
 def _close(coach, setup: dict[str, Any], status: str, now: datetime.datetime) -> None:
@@ -218,7 +218,7 @@ def _fixed_fat(p: dict[str, Any]) -> float | None:
     "record_setup_value",
     "Store one phase setup value as soon as the user gives or confirms it (validated by code against the "
     "phase-setup schema and the phase's params). Logistics keys: logistics.weekly_checkin ('sun 18:00'), "
-    "logistics.evening_reminder_time ('20:30'), logistics.max_unprompted_messages_per_day, "
+    "logistics.evening_reminder_time ('20:30': also when the day's non-urgent messages go out, bundled), "
     "logistics.soft_floor_min_days. step_goal (default 10,000 steps: where step kcal are 0; it doesn't change "
     "the energy the user gets). block_weeks (default 5: weeks per training block, a block review after each). A cut only: cut_level (conservative / moderate / aggressive) or goal "
     "({weight_kg, date} or {body_fat_pct, current_body_fat_pct, date}; without current_body_fat_pct code takes the "

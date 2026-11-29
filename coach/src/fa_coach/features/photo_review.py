@@ -21,8 +21,8 @@ review"). Skill `photo-review`, output `photo_review.schema.json`.
   reaches the active phase's `body_fat.advise_near_pct` low end (23 % in a
   bulk; null in a cut or maintenance), one message suggests a mini-cut or
   ending the bulk, as advice only, at most once per `ADVICE_EVERY`. Sent
-  exempt from the daily limit (kind `ADVICE_KIND`, which is also how the
-  4-week limit is counted).
+  right away, after the photo review (kind `ADVICE_KIND`, which is also how
+  the 4-week limit is counted).
 """
 
 import datetime
@@ -177,7 +177,8 @@ def advise_if_due(coach: "Coach", day: str, now: datetime.datetime) -> bool:
     text = (f"🧭 Body fat is about {estimate['pct']:g} % ({whose}). Around {near[0]:g}–{near[1]:g} % is where a "
             "mini-cut or ending the bulk is worth considering. It's advice, not a stop: you can keep going, "
             "or say \"start cut\" when you want one.")
-    return messaging.send(coach, text, now, kind=ADVICE_KIND, exempt=True)
+    messaging.send(coach, text, now, kind=ADVICE_KIND)
+    return True
 
 
 # --- the user's own estimate -------------------------------------------------------

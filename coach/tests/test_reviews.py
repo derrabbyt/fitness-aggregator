@@ -36,9 +36,8 @@ async def test_a_review_is_stored_and_sent_once_per_key(phase, outbox):
         {"stalls": []}, "Block 1 went well.", "2026-11-14T10:00:00+01:00")
 
 
-async def test_a_review_goes_out_even_when_the_days_message_limit_is_reached(phase, outbox, monkeypatch):
-    monkeypatch.setattr(reviews.messaging, "limit", lambda coach: 0)
-    assert block_review(phase) is not None
+async def test_a_review_goes_out_right_away_not_in_the_evening_message(phase, outbox):
+    assert block_review(phase) is not None  # at 10:00, before the evening reminder time
     assert outbox.texts == ["Block 1 went well."]
 
 
