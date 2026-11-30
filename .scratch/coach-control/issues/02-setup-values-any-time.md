@@ -7,7 +7,7 @@
 **Status:** ready-for-agent
 
 - [x] Tests: maintenance change -> card with old/new, tap applies targets + one MFP write; cut level change recomputes deficit and band; logistics change applies directly; nothing changes before the tap
-- [ ] Tests green
+- [x] Tests green
 
 Spec: `.scratch/coach-control/spec.md`.
 
