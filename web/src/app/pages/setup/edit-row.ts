@@ -113,11 +113,9 @@ export class EditState {
     @if (undo(); as u) {
       @if (!editing()) {
         <div class="undo small">
-          <span class="t2">Changed {{ day(u.valid_from) }}</span>
+          <span class="t2">Changed {{ day(u.valid_from) }} · before: {{ u.back_to_text }}</span>
           <button type="button" class="undo-btn" (click)="undone.emit()" [disabled]="busy()"
-                  [attr.aria-label]="'Undo ' + label() + ': back to ' + u.back_to_text">
-            Undo <span class="t2">· back to {{ u.back_to_text }}</span>
-          </button>
+                  [attr.aria-label]="'Undo ' + label() + ': back to ' + u.back_to_text">Undo</button>
         </div>
       }
     }
@@ -142,10 +140,10 @@ export class EditState {
     .btn[disabled] { opacity: .5; cursor: default; }
     @media (pointer: coarse) { .btn { height: 44px; } }
     .msg { margin: 8px 0 0; }
-    .undo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px;
-      margin-top: 4px; }
-    .undo-btn { margin-right: -8px; padding: 4px 8px; border-radius: var(--radius-inner); font-weight: 500;
-      text-align: right; }
+    .undo { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+    .undo .t2 { flex: 1; min-width: 0; }
+    .undo-btn { flex: none; margin-right: -8px; padding: 4px 8px; border-radius: var(--radius-inner);
+      font-weight: 500; }
     .undo-btn[disabled] { opacity: .5; cursor: default; }
     @media (hover: hover) { .undo-btn:not([disabled]):hover { background: var(--inset); } }
     @media (pointer: coarse) { .undo-btn { min-height: 44px; } }
@@ -162,7 +160,7 @@ export class EditRow {
   readonly notice = input('');
   readonly editLabel = input('Edit');
   readonly saveLabel = input('Save');
-  /** The value's latest change since the phase start; shows "Undo · back to …" under the row. */
+  /** The value's latest change since the phase start; shows "Changed … · before: …" and Undo under the row. */
   readonly undo = input<Undo | null | undefined>(null);
   readonly edit = output<void>();
   readonly cancel = output<void>();
