@@ -4,7 +4,7 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Test: a fake transcriber feeds the text handler; a failed transcription says so
 - [x] README env vars (WHISPER_CLI/WHISPER_MODEL for the coach)

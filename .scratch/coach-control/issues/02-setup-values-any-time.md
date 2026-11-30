@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Tests: maintenance change -> card with old/new, tap applies targets + one MFP write; cut level change recomputes deficit and band; logistics change applies directly; nothing changes before the tap
 - [x] Tests green

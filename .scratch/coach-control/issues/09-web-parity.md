@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 03
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] View/command tests for both paths
 - [x] `npx ng build` green; phone screenshot of Setup and a lift page

@@ -4,7 +4,7 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Tests: unmark a reset (lift history re-judged), not-a-reset removes an earlier note-based reset, duplicate reset same day stored once, extra session deleted, setup change reverted
 - [x] Tests green

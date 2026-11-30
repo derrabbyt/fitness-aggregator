@@ -4,7 +4,7 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Tests: inputs returned; phase start with too little data still gets a proposed number from the (fake) model and records the user's override
 - [x] Schema/example for the facts

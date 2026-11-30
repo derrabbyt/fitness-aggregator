@@ -4,7 +4,7 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Tests: non-urgent items held until evening and sent as one message; urgent sent immediately; nothing dropped (the day question case)
 - [x] Tests green

@@ -1,6 +1,6 @@
 # Coach: you're in control (advisory guardrails, editable everything, voice, memory)
 
-Status: ready-for-agent
+Status: resolved
 
 Sources: the evaluation and questions of 2026-11-29 (the coach database's stored proposals, phase-setup
 turns, notes, resets and messages from the cut, 13–28 Nov, and the pasted Telegram chat of 10–12 Nov),

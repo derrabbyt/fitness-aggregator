@@ -4,7 +4,7 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Tests: log keeps everything; window is 20 turns / 3 days
 - [x] Tests green

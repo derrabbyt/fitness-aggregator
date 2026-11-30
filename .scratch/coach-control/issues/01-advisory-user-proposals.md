@@ -4,7 +4,7 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Tests: a request breaking max change + lockout + confirmation opens a card with all three as advice, tap applies once; a weekly verdict's proposal still blocks; carbs < 0 returns options (chat and phase start)
 - [x] Card text + schema/web types if the proposal shape changes

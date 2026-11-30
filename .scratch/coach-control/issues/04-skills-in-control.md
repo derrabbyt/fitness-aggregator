@@ -4,7 +4,7 @@
 
 **Blocked by:** 01, 02, 03, 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Skills validator green
 - [x] Tests that cover tool lists/skill loading still green
