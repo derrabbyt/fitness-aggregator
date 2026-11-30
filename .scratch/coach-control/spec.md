@@ -48,8 +48,13 @@ The coach works, but it refuses too often.
 - **Every recorded value can change any time, from today.**
   - **Values that move targets:** a card shows old → new targets and the MFP goal, and one tap applies.
     This keeps the "targets only after a tap" rule in `CLAUDE.md`.
-  - **Values that don't:** applied directly.
+  - **Values that don't:** applied directly. The step goal is one: it moves no stored number, only
+    where 0 is shown.
   - **Covers:** start values, calibration, cut level and goal, step goal, fat g/kg, logistics.
+  - **Ranges are advice:** a value outside its sensible range (starting calories ≥ 800, maintenance
+    1,000–7,000, run discount ≤ 1, step goal ≥ 1,000, fat in the phase's range, a cut's deficit up to its
+    maximum, …) is listed as the coach's advice on the card, the preview or the answer, never refused,
+    at phase start, mid-phase and on the web.
 - **Undo by saying it.** "Don't reset triceps after all", "that wasn't skipped", "count lateral raises
   again", "unpause leg press", "delete that note" are undone directly, without a tap. None of these move
   targets.
@@ -105,17 +110,29 @@ The coach works, but it refuses too often.
   - **What goes away:** `START_KEYS` "fixed for this phase" and `CALIBRATION_KEYS` "only through a
     proposal".
   - **New flow:** a change is recorded in `setup_changes` from today. If it changes targets (start
-    values, calibration, cut level and goal, fat, step goal, maintenance), code computes the new targets
-    and sends a `setup_change` proposal card (old → new, MFP goal). The tap applies it: a new `targets`
-    row from today, the setup change, and an MFP goal write.
+    values, calibration, cut level and goal, fat, maintenance: `setup_targets.MOVES_TARGETS`, the one
+    list), code computes the new targets and sends a `setup_change` proposal card (old → new, MFP
+    goal). The tap applies it: a new `targets` row from today, the setup change, and an MFP goal write.
+    The step goal applies directly (it moves no stored number).
   - **Without targets:** values that don't touch targets (logistics, photos, time goal) apply directly.
-  - **Cut level or goal:** recomputes the deficit and band.
+    A value that can move targets fails closed when no targets are in force to compute from: nothing
+    is recorded.
+  - **Hard:** only the value's type and what the math needs (a positive number where one is needed, a
+    discount ≥ 0; the phase_setup schema), carbs ≥ 0 and a target > 0. The sensible ranges (the
+    schema's `advised`, the phase's fat and week-1 increase, the cut's `max_deficit_kcal`) are advice
+    (`setup_advice.py`, violation `out_of_range` on a card).
+  - **Cut level or goal:** recomputes the deficit and band. The latest thing said wins: a goal clears
+    the level and drives the deficit (past the maximum too, as advice); a level set later decides
+    again.
 - **Undo tools:** every recording tool gets its reverse, as chat tools and web commands.
   - `unmark_baseline_reset(exercise_id, from_date?)` deletes the reset row(s). The "not a reset" button
     also deletes a reset made earlier for that same session or day.
   - `classify_exercises`, `set_exercise_paused` and `set_session_status` already take the opposite value.
     The skills say so.
-  - New: delete an extra session, delete a setup change (back to the value before).
+  - New: delete an extra session, revert a setup change (back to the value before, or the phase's
+    default when there was none). It goes back from today: a new row, never deleting one that covers
+    past days; a direct change made today is simply removed. A change that came with new targets goes
+    back through a card, with every value it changed.
   - The duplicate reset on the same day becomes idempotent: one row per exercise and date.
 - **Skills:**
   - `coach-chat`:
@@ -134,10 +151,12 @@ The coach works, but it refuses too often.
   which proposes a number with reasoning. A user value always wins.
 - **Messaging** (`messaging.py`):
   - The cap goes, along with the `max_unprompted_messages_per_day` setup value.
-  - Non-urgent senders (evening recap, training feedback, new exercise, measurement reminders) add to a
-    day bundle, sent once at the evening reminder time.
+  - Non-urgent senders (evening recap, training feedback, new exercise, tomorrow's measurement
+    reminder) add to a day bundle, sent once at the evening reminder time.
   - Urgent senders send right away: day questions, reset questions, proposals, phase cards, the weekly
-    check-in, reviews.
+    check-in, reviews, and a measurement reminder due today (the baseline photos, a missed evening).
+  - Quiet hours, 22:00–08:00: day questions the 4-hourly sync finds then wait until 08:00. Anything
+    answering a user action (replies, cards) is never held.
   - `deferred_items` stays for the weekly report.
 - **Voice** (`telegram_adapter.py`): a VOICE/AUDIO handler downloads the note, transcribes it with the
   same `whisper-cli` and model as the food bot (it's in the same image), and passes the text to
@@ -150,6 +169,8 @@ The coach works, but it refuses too often.
   (`HISTORY_TURNS`, `HISTORY_MAX_AGE`).
 - **Web:** the Setup edits go through the same tools; target-moving changes answer "sent to Telegram for
   your tap". Undo buttons where a list shows a recorded item (resets on the lift page, notes, sessions).
+  A cut's goal (weight or body fat, and a date) is edited there too, through the same tool. The
+  inputs carry only the hard limits; the answer carries the advice.
 - **The running reverse:** no reset. The changes apply from the deploy date, and existing rows need no
   migration except the new chat log.
 
@@ -180,4 +201,9 @@ The coach works, but it refuses too often.
 
 - The 13–29 Nov Telegram chat wasn't available. The cut's refusals come from the stored proposals and
   setup turns.
-- "Nothing else" stays hard: only arithmetic limits remain (carbs ≥ 0). Even a very low target is my call.
+- "Nothing else" stays hard: only arithmetic limits remain (carbs ≥ 0, a value's type, a positive number
+  where the math needs one). Even a very low target, or a value outside its usual range, is my call.
+- Code-review fixes (on `coach-control`): ranges as advice, fail closed without targets, a cut goal
+  drives the deficit, undo from today with defaults, quiet hours, same-day reminders, the cut goal on
+  the web, and cleanups (one helper for a setup value, one activity-window average, `MOVES_TARGETS`,
+  status and setup-history writes in `proposals.py` / `phases.py`).

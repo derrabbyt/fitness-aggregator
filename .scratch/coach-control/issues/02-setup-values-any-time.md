@@ -64,3 +64,10 @@ which now goes through `record_setup_value` instead of a refusal and `propose_ch
   recomputes the deficit. Changing the level is the way to follow a new goal.
 - Skills: minimal edits (coach-chat CC-SETUP, phase-start PS-CHANGE-MIDWAY, phase-cut CUT-MINI,
   TOOLS.md); ticket 04 rewrites CC-SETUP.
+
+**Review fixes (later, on coach-control):** a target-moving value fails closed without targets in force
+(refused, nothing recorded); the phase ranges and the schema's sanity limits are advice
+(`setup_advice.py`), only the type and the math are hard; a cut goal set mid-cut clears the level and
+drives the deficit (a level set later decides again; a goal past `max_deficit_kcal` is advice, never a
+cap). The keys that can move targets are `setup_targets.MOVES_TARGETS`. The step goal deviation stands
+(spec updated).

@@ -60,3 +60,7 @@ chat's tool).
   open; bench with two resets); `w09/shoot09.py` serves the built dist with Playwright route
   interception, no network.
 - **Deviation:** the tests were written as one batch before the implementation, not one per cycle.
+
+**Review fixes (later, on coach-control):** a cut's goal is editable on the web (kind `goal`: weight or
+body fat and a date, through `record_setup_value`); number inputs carry only the hard limits, a value
+outside its sensible range is sent with `outcome.advice`. Activity values out of range are cards again.

@@ -111,15 +111,20 @@ is down), say you can't look it up right now.
   "12k steps" → `record_setup_value` with the key and the value as the user said it.
   - Values that don't move targets (logistics, photos, time goal, waist, step goal, block
     weeks, end date) apply at once (`updated`): confirm in one line.
-  - Values that do (maintenance, starting calories or weight, calibration, fat, week-1
-    increase, a cut's level or goal) come back as `proposal`: code sent a card with old →
-    new targets, the MyFitnessPal goal and the coach's advice. Say it waits for their tap
-    and nothing changed yet. Add your own view in one line only if the card's advice
-    doesn't cover it.
+  - Values that can (the tool's description lists them: start values, calibration, fat,
+    a cut's level or goal) come back as `proposal`: code sent a card with old → new
+    targets, the MyFitnessPal goal and the coach's advice. Say it waits for their tap and
+    nothing changed yet. Add your own view in one line only if the card's advice doesn't
+    cover it.
+  - A cut's goal and level: the latest one the user gives decides. A new goal drives the
+    deficit (code clears the level, even when the goal needs more than the cut's
+    maximum: that's advice on the card); a level given later decides again.
   - `applied: false`: no room for carbs; offer the `options`.
-  - The setup's ranges are advice on the card, never a refusal. Only a value the tool
-    rejects (wrong type, a key this phase doesn't have) gets one line on what's wrong and
-    one question.
+  - A value outside its sensible range is never refused: it's recorded or carded with
+    `advice`. Say in one line that you'd advise against it and why. Only a value the tool
+    rejects (wrong type, a number the math can't use such as 0 maintenance or a negative
+    discount, a key this phase doesn't have) gets one line on what's wrong and one
+    question.
   - A maintenance the user asks you to judge ("what do you think it is now?") →
     CC-YOU-CHOOSE, reasoned as phase-start's PS-MAINTENANCE.
   - Without an active phase there's nothing to change: the values go into the next phase
@@ -138,9 +143,10 @@ is down), say you can't look it up right now.
   - a context note ("delete that note", "it wasn't heavy after all") →
     `delete_context_note`
   - a setup value ("put the step goal back", "undo the maintenance change") →
-    `revert_setup_value`; one that moved targets comes back as a card, like CC-SETUP. A
-    value still as set at phase start has nothing to revert: record the value they want
-    with `record_setup_value`
+    `revert_setup_value`: back to the value before (the phase's default when there was
+    none), from today; the days the change covered keep it. One that moved targets comes
+    back as a card, like CC-SETUP. A value still as set at phase start has nothing to
+    revert: record the value they want with `record_setup_value`
   - a lasting plan change → `update_training_plan` with the plan as it was; a profile
     entry → `update_coach_profile` with null
   - an approved calorie change → a new request the other way (CC-REQUEST, a card); a
