@@ -61,7 +61,7 @@ async def test_a_low_but_plausible_day_still_counts(coach, api):
     diet_history(api, **{"2026-10-20": 1200})
     await coach.sync()
 
-    assert estimate(coach)["weeks"] == 4
+    assert estimate(coach)["usable_weeks"] == 4
 
 
 # --- weekly intake and adherence -------------------------------------------------------
@@ -241,13 +241,13 @@ async def test_no_implausible_question_without_a_target(coach, api, outbox):
 async def test_a_day_confirmed_without_a_phase_makes_its_week_usable(coach, api, outbox):
     diet_history(api, **{"2026-11-04": 158})  # week 4 of 4
     await coach.sync()
-    assert estimate(coach)["weeks"] != 4
+    assert estimate(coach)["usable_weeks"] != 4
     [card] = questions(outbox)
 
     await tap(coach, card, "That's all I ate", at("2026-11-09", datetime.time(9, 5)))
 
     assert "158" in outbox.items[-1].text and outbox.items[-1].buttons == ()
-    assert estimate(coach)["weeks"] == 4
+    assert estimate(coach)["usable_weeks"] == 4
 
 
 # --- chat ---------------------------------------------------------------------------------
@@ -284,7 +284,7 @@ async def test_a_confirmed_week_is_usable_again_for_the_maintenance_estimate(coa
 
     await coach.on_message("20 Oct was complete, I was sick")
 
-    assert estimate(coach)["weeks"] == 4
+    assert estimate(coach)["usable_weeks"] == 4
 
 
 async def test_a_confirmation_lapses_when_the_day_changes_in_mfp(reverse, api, clock, outbox):
