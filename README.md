@@ -176,6 +176,18 @@ delete their block from the override, `users/anna.env` and `state/users/anna/`.
 - **Commands:** `/profile` shows the coach profile; `/sync` syncs now; `/today`
   syncs and shows the live balance (steps vs the step goal, step kcal so far, the
   target build-up, eaten and left).
+- **You're in control:** the coach never refuses your own request. A calorie
+  change of any size, a new maintenance, starting calories, calibration value,
+  fat, cut level or goal becomes a card with old → new targets and the MFP
+  goal; the rules it breaks are listed as the coach's advice, and one tap
+  applies it. Only arithmetic stops one (protein and fat must leave room for
+  carbs), and then the coach offers what would fit. Values that don't move
+  targets (logistics, photos, step goal, block length, a mini-cut's end date)
+  apply at once. Say "you choose" and the coach picks a value, records it and
+  says it's its estimate; at phase start it suggests every value and "yes"
+  takes them all. Undo by saying it: a reset, a classification, a pause, a
+  skipped or extra session, a note or a setup change. The coach's own weekly
+  decisions keep their guardrails.
 - **Chat:** free text goes to the model with the coach-chat and context-log
   skills. Context (sick, travel, camp week, creatine) is stored as a dated,
   tagged context note in your words; preferences go into the profile. Memory:
@@ -240,7 +252,7 @@ docker compose exec api curl -s 'http://127.0.0.1:8000/api/sync/hevy?start=2026-
 ### MFP goal (api tools, coach code only)
 
 Confirming a phase start, approving a calorie change, or approving a
-calibration change that moves base maintenance sets the MFP goal to base
+calibration or setup change that moves the rest-day target sets the MFP goal to base
 maintenance + surplus (a rest day at average steps; activity and steps off
 the average come on top, exact in the
 coach's daily targets) and macros at that kcal. Without MFP premium, MFP

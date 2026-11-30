@@ -31,9 +31,10 @@ Output: one JSON object matching `coach_message.schema.json` (`send: true`).
    average, why, and what to expect. Code puts the approve / reject / counter buttons on the
    message (you may list them in `buttons`; code replaces them); say a counter is "reply with
    your number". If `proposal_result.referenced` is true, it's the same open proposal as
-   before: say it's still waiting. If `blocked_by_guardrail`: no buttons; say plainly that no
-   change is possible yet, which guardrail stopped it and when it could pass, from
-   `proposal_result.guardrail.details` (`text`, `earliest_checkin`).
+   before: say it's still waiting. If `blocked_by_guardrail`: no buttons; say plainly that
+   the coach won't propose it yet, which guardrail stopped it and when it could pass, from
+   `proposal_result.guardrail.details` (`text`, `earliest_checkin`). In half a line, that
+   the user can still ask for the change in the chat (a card with that as advice).
 3. **Weight** – 7-day average, weekly rate and the target band for this phase week; in the
    glycogen window say the jump is expected and not judged.
 4. **Food** – weekly average vs target and whether the adherence gate passed. Macro, fiber

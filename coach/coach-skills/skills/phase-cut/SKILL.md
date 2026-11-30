@@ -20,10 +20,17 @@ are keys in this phase's `params.yaml` (or `coach-core/params.yaml`); read their
 - **CUT-WARN** – Past `cut.warn_above_kcal` (aggressive, or a goal that needs more than
   moderate) code adds a warning: aggressive deficits are for experienced dieters; hunger and
   adherence get hard. Say it once, plainly, and offer the suggested or default level. The user
-  decides.
-- **CUT-MINI** – A mini-cut is a cut with an `end_date`. The user can move it during the
-  phase (`record_setup_value`). The level and the goal can change too: code recomputes the
-  deficit and the band from today and sends the user a card to approve.
+  decides: their level stands.
+- **CUT-MINI** – A mini-cut is a cut with an `end_date`. Nothing about it is fixed: during
+  the phase the user can move or drop the end date (`record_setup_value`, applies at once),
+  end early (`request_phase_end`) or keep going past the end card. A new level or goal
+  ("soften it to conservative", "goal now the end of March") also goes through
+  `record_setup_value`: code recomputes the deficit and the band from today and sends a card
+  with old → new targets; it applies on the user's tap. With a level set, the level decides
+  the deficit and a new goal is shown against it; to follow the goal, change the level. A
+  plain calorie change ("take off less") is a calorie request (coach-chat CC-REQUEST). Any
+  of these is the user's call, whatever the band or the guardrails say: your view is one
+  line of advice.
 - This is the phase's first change: the `decisions.max_change_kcal` guardrail doesn't apply.
 
 ## First weeks
