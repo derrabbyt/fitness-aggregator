@@ -2,9 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "web_setup_activity.schema.json",
   "title": "Web: Setup, Activity values",
-  "description": "GET /api/coach/setup/activity. The calibration values. POST /api/coach/setup/activity {values: {key: number}} turns the changed values into one calibration_change proposal (chat's propose_change): its card goes to Telegram and nothing changes until it is approved there. Returns {proposal: {id, new_values, created_at, change, referenced}, section: this view}; a value out of range is refused (400) with the guardrail's reason.",
+  "description": "GET /api/coach/setup/activity. The calibration values. POST /api/coach/setup/activity {values: {key: number}} records the one changed value as chat does (record_setup_value): its card (old -> new targets, the MyFitnessPal goal) goes to Telegram and nothing changes until it is approved there. Returns {outcome: {status: applied | sent | waiting, message, proposal_id?}, proposal: {id, new_values, created_at, change, referenced} or null, section: this view}; a value the setup refuses is refused (400) with its reason. POST /api/coach/setup/revert {key} undoes the latest change (`undo`), through a card too.",
   "type": "object",
-  "required": ["editable", "values", "pending"],
+  "required": ["editable", "values", "pending", "undo"],
   "additionalProperties": false,
   "$defs": {
     "value": {
@@ -44,6 +44,16 @@
           "created_at": { "type": "string" },
           "change": { "type": "string" }
         }
+      }
+    },
+    "undo": {
+      "type": "object",
+      "description": "By key, the values changed since the phase start.",
+      "additionalProperties": false,
+      "properties": {
+        "run_kcal_discount": { "$ref": "web_setup_values.schema.json#/$defs/undo" },
+        "wrestling_kcal_per_session": { "$ref": "web_setup_values.schema.json#/$defs/undo" },
+        "lifting_kcal_per_session": { "$ref": "web_setup_values.schema.json#/$defs/undo" }
       }
     }
   }

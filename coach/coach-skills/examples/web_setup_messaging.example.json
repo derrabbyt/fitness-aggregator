@@ -2,5 +2,8 @@
   "editable": true,
   "weekly_checkin": { "day": "mon", "time": "09:00" },
   "evening_reminder_time": "20:30",
-  "soft_floor_min_days": 5
+  "soft_floor_min_days": 5,
+  "undo": {
+    "evening_reminder_time": { "valid_from": "2026-11-10", "back_to": "20:00", "back_to_text": "20:00", "needs_tap": false }
+  }
 }

@@ -53,6 +53,10 @@ LABELS = {
     "goal": ("Goal", ""),
     "deficit_kcal": ("Deficit", " kcal"),
     "step_goal": ("Step goal", " steps"),
+    "end_date": ("End date", ""),
+    "time_goal_weeks": ("Time goal", " weeks"),
+    "block_weeks": ("Training block", " weeks"),
+    "photos_enabled": ("Progress photos", ""),
 }
 
 

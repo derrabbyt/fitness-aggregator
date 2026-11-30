@@ -1,8 +1,9 @@
 """Setup › Phase & targets (coach-web ticket 10): the active phase, its week,
-base maintenance, surplus, the step goal and the current daily targets; the
-step goal is the one value edited here (`setup/step-goal`, through
-`record_setup_value`, as in chat). The targets themselves change only through
-proposals approved in Telegram, and a phase starts only there.
+base maintenance, surplus, the step goal and the current daily targets. The
+step goal is edited here (`setup/step-goal`, through `record_setup_value`, as
+in chat), the phase's other values in the part `values`
+(web_setup_values.py). The targets themselves change only through cards
+approved in Telegram, and a phase starts only there.
 """
 
 import datetime
@@ -10,7 +11,7 @@ from typing import Any
 
 from .. import phases, views
 from ..registry import registry
-from . import web_setup
+from . import setup_undo, web_setup
 
 
 @registry.view_part("setup", "phase_targets", schema="web_setup_summary", order=10)
@@ -34,7 +35,8 @@ def phase_targets(coach, query: dict[str, str], now: datetime.datetime) -> dict[
         "phase": None,
         "targets": None,
         "step_goal": {"value": goal, "default": coach.skills.params()["steps"]["step_goal"],
-                      **web_setup.setup_range(coach, "step_goal"), "editable": web_setup.editable(coach)},
+                      **web_setup.setup_range(coach, "step_goal"), "editable": web_setup.editable(coach),
+                      "undo": setup_undo.undo_of(coach, "step_goal")},
     }
     if phase is None:
         return out
@@ -71,11 +73,11 @@ def phase_targets(coach, query: dict[str, str], now: datetime.datetime) -> dict[
 
 @registry.web_command("setup/step-goal")
 async def set_step_goal(coach, body: dict[str, Any], now: datetime.datetime) -> dict[str, Any]:
-    """{step_goal}: recorded like chat's `record_setup_value`; returns the section."""
+    """{step_goal}: recorded like chat's `record_setup_value` (it moves no
+    targets, so it applies at once); returns the section."""
     web_setup.require_editable(coach)
-    value = views.field(body, "step_goal")
-    await views.run_tool(coach, "record_setup_value", {"key": "step_goal", "value": value}, now)
-    return phase_targets(coach, {}, now)
+    await web_setup.record(coach, "step_goal", views.field(body, "step_goal"), now)
+    return views.render(coach, "setup/phase-targets", {}, now)
 
 
 def _day(iso: str) -> str:

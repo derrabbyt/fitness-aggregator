@@ -5,7 +5,7 @@ import { PageHeader } from '../../shell/page-header';
 import { Card } from '../../ui/card';
 import { State } from '../../ui/state';
 import { EditRow, EditState } from './edit-row';
-import { MessagingField, MessagingView, Weekday } from './setup.types';
+import { MessagingField, MessagingView, RevertResult, Weekday } from './setup.types';
 
 const DAYS: readonly { id: Weekday; name: string }[] = [
   { id: 'mon', name: 'Monday' }, { id: 'tue', name: 'Tuesday' }, { id: 'wed', name: 'Wednesday' },
@@ -17,7 +17,8 @@ const DAYS: readonly { id: Weekday; name: string }[] = [
  * Setup › Messaging: when the coach writes. The evening message is the
  * evening reminder plus the day's other non-urgent messages, bundled. Each
  * value saves directly (`setup/messaging` {field, value}, chat's
- * record_setup_value); an empty value turns it off.
+ * record_setup_value); an empty value turns it off. A value changed since the
+ * phase start can be undone (`setup/revert`).
  */
 @Component({
   selector: 'app-messaging-page',
@@ -34,6 +35,7 @@ const DAYS: readonly { id: Weekday; name: string }[] = [
                           [value]="checkIn(v)" [editable]="v.editable"
                           [editing]="edit.open() === 'weekly_checkin'" [busy]="edit.busy() === 'weekly_checkin'"
                           [error]="edit.errorFor('weekly_checkin')" [notice]="edit.noticeFor('weekly_checkin')"
+                          [undo]="v.undo.weekly_checkin" (undone)="undo('weekly_checkin')"
                           (edit)="start('weekly_checkin', v)" (cancel)="edit.cancel()" (save)="saveCheckIn()">
               <select aria-label="Check-in day" [value]="day()" (change)="day.set(value($event))">
                 @for (d of days; track d.id) { <option [value]="d.id" [selected]="d.id === day()">{{ d.name }}</option> }
@@ -45,6 +47,7 @@ const DAYS: readonly { id: Weekday; name: string }[] = [
                           [value]="v.evening_reminder_time ?? ''" [editable]="v.editable"
                           [editing]="edit.open() === 'evening_reminder_time'" [busy]="edit.busy() === 'evening_reminder_time'"
                           [error]="edit.errorFor('evening_reminder_time')" [notice]="edit.noticeFor('evening_reminder_time')"
+                          [undo]="v.undo.evening_reminder_time" (undone)="undo('evening_reminder_time')"
                           (edit)="start('evening_reminder_time', v)" (cancel)="edit.cancel()" (save)="save('evening_reminder_time', 'time')">
               <input type="time" aria-label="Evening reminder time" [value]="draft()" (input)="draft.set(value($event))" />
               <span class="unit">empty: off</span>
@@ -54,6 +57,7 @@ const DAYS: readonly { id: Weekday; name: string }[] = [
                           [value]="count(v.soft_floor_min_days, 'day')" [editable]="v.editable"
                           [editing]="edit.open() === 'soft_floor_min_days'" [busy]="edit.busy() === 'soft_floor_min_days'"
                           [error]="edit.errorFor('soft_floor_min_days')" [notice]="edit.noticeFor('soft_floor_min_days')"
+                          [undo]="v.undo.soft_floor_min_days" (undone)="undo('soft_floor_min_days')"
                           (edit)="start('soft_floor_min_days', v)" (cancel)="edit.cancel()"
                           (save)="save('soft_floor_min_days', 'int')">
               <input type="number" inputmode="numeric" min="1" step="1" aria-label="Step-floor window in days"
@@ -115,6 +119,15 @@ export class MessagingPage {
   protected save(field: MessagingField, kind: 'time' | 'int'): void {
     const raw = this.draft().trim();
     this.send(field, raw === '' ? null : kind === 'int' ? Number(raw) : raw);
+  }
+
+  /** Back to the value before its latest change (`setup/revert`, as chat's revert_setup_value). */
+  protected undo(field: MessagingField): void {
+    const request = this.api.command<RevertResult>('setup/revert', { key: `logistics.${field}` });
+    this.edit.save(field, request, (r) => {
+      this.view.load();
+      return r.outcome.message;
+    });
   }
 
   private send(field: MessagingField, value: string | number | null): void {

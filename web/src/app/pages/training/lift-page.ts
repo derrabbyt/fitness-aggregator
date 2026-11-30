@@ -23,8 +23,8 @@ const MORE = 10; // sessions per "show more"
  * baseline resets marked; bodyweight lifts on bodyweight + added weight),
  * the last 3 sessions with "show more", and its controls. Each control runs
  * the chat tool behind it (Setup › Exercises' `setup/exercises/classify` and
- * `setup/exercises/pause`, and `lift/reset`) and shows the coach's
- * confirmation or reason inline.
+ * `setup/exercises/pause`, `lift/reset`, and `lift/unreset` to undo one of
+ * the listed resets) and shows the coach's confirmation or reason inline.
  */
 @Component({
   selector: 'app-lift-page',
@@ -102,8 +102,8 @@ const MORE = 10; // sessions per "show more"
                 }
               </app-edit-row>
 
-              <app-edit-row label="Baseline reset" [hint]="resetHint(v)"
-                            [value]="resetWhen(v)" [editable]="true" editLabel="Mark reset"
+              <app-edit-row label="Baseline resets"
+                            [value]="resetCount(v)" [editable]="true" editLabel="Mark reset"
                             [editing]="edit.open() === 'reset'" [busy]="edit.busy() === 'reset'"
                             [error]="edit.errorFor('reset')" [notice]="edit.noticeFor('reset')"
                             (edit)="startReset(v)" (cancel)="edit.cancel()" (save)="saveReset(v)" saveLabel="Mark reset">
@@ -113,6 +113,24 @@ const MORE = 10; // sessions per "show more"
                   }
                 </select>
               </app-edit-row>
+              @if (v.resets.length) {
+                <ul class="resets" aria-label="Baseline resets">
+                  @for (r of resetsNewestFirst(v); track r.from_date) {
+                    <li>
+                      <span class="grow">
+                        <span class="m small">{{ reasonText(r.reason) }}</span>
+                        <span class="t2 small num"> · {{ r.session_date ? dayLabel(r.session_date, false) : 'next session' }}</span>
+                      </span>
+                      <button type="button" class="undo m small" (click)="unreset(v, r.from_date)" [disabled]="!!edit.busy()"
+                              [attr.aria-label]="'Undo the reset from ' + dayLabel(r.from_date, false)">
+                        {{ edit.busy() === 'unreset:' + r.from_date ? 'Undoing…' : 'Undo' }}
+                      </button>
+                    </li>
+                  }
+                </ul>
+              }
+              @if (edit.errorFor(unresetKey()); as err) { <p class="msg bad small" role="alert">{{ err }}</p> }
+              @if (edit.noticeFor(unresetKey()); as ok) { <p class="msg ok small" role="status">{{ ok }}</p> }
             </app-card>
           </div>
         </div>
@@ -147,6 +165,13 @@ const MORE = 10; // sessions per "show more"
     .grow { flex: 1; min-width: 0; font-weight: 500; }
     .msg { margin: 8px 0 0; }
     .bad { color: var(--destructive); }
+    .resets { list-style: none; margin: 8px 0 0; padding: 0; }
+    .resets li { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid var(--divider); }
+    .resets .grow { font-weight: 400; }
+    .undo { flex: none; margin-right: -8px; padding: 4px 8px; border-radius: var(--radius-inner); }
+    .undo[disabled] { opacity: .5; cursor: default; }
+    @media (hover: hover) { .undo:not([disabled]):hover { background: var(--inset); } }
+    @media (pointer: coarse) { .undo { min-height: 44px; } }
     input.wide { width: 100%; flex: 1; }
     select { max-width: 100%; }
     @media (pointer: coarse) { .more { min-height: 44px; } }
@@ -164,6 +189,8 @@ export class LiftPage {
   protected readonly edit = new EditState();
   protected readonly pauseReason = signal('');
   protected readonly resetReason = signal('technique_change');
+  /** The last reset undone: its confirmation stays after the row is gone. */
+  protected readonly unresetKey = signal('');
 
   /** Pages loaded with "show more", appended to the view's first page. */
   private readonly extra = signal<LiftSession[]>([]);
@@ -241,16 +268,9 @@ export class LiftPage {
     return r ? RESET_REASONS[r] ?? r : 'Reset';
   }
 
-  /** The latest reset's session ("9 Oct", "Next session") or "None". */
-  protected resetWhen(v: LiftView): string {
-    const last = v.resets[v.resets.length - 1];
-    if (!last) return 'None';
-    return last.session_date ? dayLabel(last.session_date, false) : 'Next session';
-  }
-
-  protected resetHint(v: LiftView): string {
-    const last = v.resets[v.resets.length - 1];
-    return last ? this.reasonText(last.reason) : '';
+  /** "None", "1", "2": each reset is listed underneath with its undo. */
+  protected resetCount(v: LiftView): string {
+    return v.resets.length ? String(v.resets.length) : 'None';
   }
 
   protected text(e: Event): string {
@@ -283,6 +303,21 @@ export class LiftPage {
     this.edit.save('pause', this.api.command('setup/exercises/pause', body), () => {
       this.reload();
       return paused ? 'Paused.' : 'Resumed.';
+    });
+  }
+
+  protected resetsNewestFirst(v: LiftView): LiftView['resets'] {
+    return [...v.resets].reverse();
+  }
+
+  /** Remove one baseline reset (`lift/unreset`, chat's unmark_baseline_reset): the lift is judged again without it. */
+  protected unreset(v: LiftView, fromDate: string): void {
+    const key = `unreset:${fromDate}`;
+    this.unresetKey.set(key);
+    const body = { exercise_id: v.exercise_id, from_date: fromDate };
+    this.edit.save(key, this.api.command('lift/unreset', body), () => {
+      this.reload();
+      return `Reset from ${dayLabel(fromDate, false)} removed.`;
     });
   }
 

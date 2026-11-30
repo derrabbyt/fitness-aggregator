@@ -30,7 +30,64 @@ export interface PhaseTargetsView {
     at_step_goal: { rest: number; lifting: number; wrestling: number };
     today: { kcal: number; protein_g: number; carbs_g: number; fat_g: number } | null;
   } | null;
-  step_goal: Range & { value: number; default: number; editable: boolean };
+  step_goal: Range & { value: number; default: number; editable: boolean; undo: Undo | null };
+  /** The part `values` (web_setup_values.schema.json). */
+  values: PhaseValues;
+}
+
+/** web_setup_values.schema.json: the phase's recorded values. */
+export interface PhaseValues {
+  editable: boolean;
+  items: PhaseValue[];
+  pending: { id: string; change: string; created_at: string }[];
+}
+
+export interface PhaseValue {
+  key: string;
+  label: string;
+  /** text: shown only (a cut's goal is changed in chat). */
+  kind: 'number' | 'boolean' | 'choice' | 'date' | 'text';
+  value: number | boolean | string | null | Record<string, unknown>;
+  text: string;
+  unit: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: string[];
+  /** A change can move targets: it may go to Telegram as a card (the outcome says). */
+  moves_targets: boolean;
+  editable: boolean;
+  undo: Undo | null;
+}
+
+/**
+ * The latest change of a setup value since the phase start, which
+ * `setup/revert` undoes (web_setup_values.schema.json#/$defs/undo).
+ * `needs_tap`: it came with new targets, so the undo is a card in Telegram.
+ */
+export interface Undo {
+  valid_from: string;
+  back_to: unknown;
+  back_to_text: string;
+  needs_tap: boolean;
+}
+
+/** What a setup edit did: applied, sent to Telegram as a card, or that card already waits. */
+export interface Outcome {
+  status: 'applied' | 'sent' | 'waiting';
+  message: string;
+  proposal_id?: string;
+}
+
+/** POST setup/phase-value */
+export interface PhaseValueResult {
+  outcome: Outcome;
+  section: PhaseTargetsView;
+}
+
+/** POST setup/revert */
+export interface RevertResult {
+  outcome: Outcome;
 }
 
 /** web_setup_messaging.schema.json */
@@ -39,6 +96,8 @@ export interface MessagingView {
   weekly_checkin: { day: Weekday; time: string } | null;
   evening_reminder_time: string | null;
   soft_floor_min_days: number | null;
+  /** By field, the values changed since the phase start. */
+  undo: Partial<Record<MessagingField, Undo>>;
 }
 
 export type MessagingField = 'weekly_checkin' | 'evening_reminder_time' | 'soft_floor_min_days';
@@ -50,6 +109,7 @@ export interface ActivityView {
   editable: boolean;
   values: Record<ActivityKey, Range & { value: number | null }>;
   pending: PendingCalibration[];
+  undo: Partial<Record<ActivityKey, Undo>>;
 }
 
 export type ActivityKey = 'run_kcal_discount' | 'wrestling_kcal_per_session' | 'lifting_kcal_per_session';
@@ -63,7 +123,8 @@ export interface PendingCalibration {
 
 /** POST setup/activity */
 export interface ActivityResult {
-  proposal: PendingCalibration & { referenced: boolean };
+  outcome: Outcome;
+  proposal: (PendingCalibration & { referenced: boolean }) | null;
   section: ActivityView;
 }
 
