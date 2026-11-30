@@ -22,7 +22,8 @@ are keys in this phase's `params.yaml` (or `coach-core/params.yaml`); read their
   adherence get hard. Say it once, plainly, and offer the suggested or default level. The user
   decides.
 - **CUT-MINI** – A mini-cut is a cut with an `end_date`. The user can move it during the
-  phase (`record_setup_value`); the level and the goal are fixed for the phase.
+  phase (`record_setup_value`). The level and the goal can change too: code recomputes the
+  deficit and the band from today and sends the user a card to approve.
 - This is the phase's first change: the `decisions.max_change_kcal` guardrail doesn't apply.
 
 ## First weeks

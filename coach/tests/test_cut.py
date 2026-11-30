@@ -209,8 +209,12 @@ async def test_the_end_date_can_move_during_the_mini_cut(diet_history, model, ou
 
     await diet_history.on_message("two more weeks, and make it aggressive")
 
-    assert [r.is_error for r in model.results(start)] == [False, True]  # the level defines the start
+    moved, level = model.results(start)
+    assert not moved.is_error and moved.content["updated"] == {"end_date": "2026-12-06"}
     assert phases.active(diet_history)["setup"]["end_date"] == "2026-12-06"
+    # the level moves targets: a card for the tap (coach-control 02, test_setup_change), not a refusal
+    assert level.content["proposal"]["new_values"] == {"cut_level": "aggressive", "deficit_kcal": 1000}
+    assert phases.active(diet_history)["setup"]["cut_level"] == "moderate"
 
 
 # --- weekly decisions --------------------------------------------------------------------

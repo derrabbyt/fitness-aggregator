@@ -13,7 +13,7 @@
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string" },
-        "type": { "enum": ["calorie_change", "calibration_change"] },
+        "type": { "enum": ["calorie_change", "calibration_change", "setup_change"] },
         "change": { "type": "string", "description": "The change in plain words, e.g. '+100 kcal a day on average'." }
       }
     },

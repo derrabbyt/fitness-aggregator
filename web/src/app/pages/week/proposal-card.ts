@@ -90,6 +90,7 @@ export class ProposalCard {
     if (this.decision()) return 'Decision';
     if (p.source === 'user_counter') return 'Your counter';
     if (p.source === 'user_request') return 'Your request';
+    if (p.type === 'setup_change') return 'Setup change';
     return p.type === 'calibration_change' ? 'Calibration' : 'Proposal';
   });
   protected readonly headline = computed(() => {

@@ -16,9 +16,9 @@
 - Every exercise in the Hevy history must be classified (counts / excluded,
   `classify_exercises`, features/lifts.py) before the preview; the card
   lists the classification.
-- After the start, `record_setup_value` changes logistics, photos, time goal
-  and waist of the active phase; calibration values need a proposal and
-  start values are fixed.
+- After the start, `record_setup_value` changes any value of the active
+  phase from today (features/setup_change.py): directly when targets don't
+  move, else through a setup-change card and the user's tap.
 """
 
 import datetime
@@ -223,10 +223,14 @@ def _fixed_fat(p: dict[str, Any]) -> float | None:
     "the energy the user gets). block_weeks (default 5: weeks per training block, a block review after each). A cut only: cut_level (conservative / moderate / aggressive) or goal "
     "({weight_kg, date} or {body_fat_pct, current_body_fat_pct, date}; without current_body_fat_pct code takes the "
     "latest body-fat estimate; code derives the deficit), and end_date "
-    "(optional, a mini-cut's last day). Optional values the user declines are recorded as null. After the phase "
-    "started, changes logistics, photos_enabled, time_goal_weeks, waist_cm_start, step_goal, block_weeks and end_date of the "
-    "active phase. "
-    "Returns what is still needed (exercise_classification: classify the exercises with classify_exercises).",
+    "(optional, a mini-cut's last day). Optional values the user declines are recorded as null. "
+    "Returns what is still needed (exercise_classification: classify the exercises with classify_exercises). "
+    "After the phase started, changes any of these values of the active phase from today: one that doesn't move "
+    "targets (logistics, photos, time goal, waist, step goal, block weeks, end date) applies at once (`updated`); "
+    "one that does (maintenance, starting calories or weight, calibration, fat, week-1 increase, a cut's level or "
+    "goal: code recomputes the deficit and band) goes to the user as a card with old -> new targets and the "
+    "MyFitnessPal goal, and applies only when they tap Approve (`proposal`, with the coach's advice; nothing has "
+    "changed yet, say so). With no room for carbs it returns {applied: false, problem, options}: offer those.",
     {
         "type": "object",
         "properties": {"key": {"enum": list(KEYS)}, "value": {}},
@@ -238,7 +242,9 @@ async def record_setup_value(coach, args: dict[str, Any], now: datetime.datetime
     key, value = args["key"], args["value"]
     setup = phases.open_setup(coach)
     if setup is None:
-        return _change_active_phase(coach, key, value, now)
+        from . import setup_change  # it builds on this module's validation
+
+        return await setup_change.change_active_phase(coach, key, value, now)
     problems = validate_value(coach, setup["phase_id"], key, value)
     if problems:
         raise ToolError(f"{key}: " + "; ".join(problems))
@@ -253,28 +259,6 @@ async def record_setup_value(coach, args: dict[str, Any], now: datetime.datetime
     return {"recorded": {key: value}, "still_needed": still_needed(coach, setup["phase_id"], values, now.date())}
 
 
-def _change_active_phase(coach, key: str, value: Any, now: datetime.datetime) -> dict[str, Any]:
-    phase = phases.active(coach)
-    if phase is None:
-        raise ToolError("no phase setup is open and no phase is active; the user starts one with 'start reverse'")
-    if key in phases.CALIBRATION_KEYS:
-        raise ToolError(f"{key} is a calibration value: during a phase it changes only through a proposal")
-    if key in phases.START_KEYS:
-        raise ToolError(f"{key} defines the phase start and is fixed for this phase")
-    problems = validate_value(coach, phase["phase_id"], key, value)
-    setup = _with(phase["setup"], key, value)
-    if not problems:  # the value's own problems already say it; don't repeat them for the whole setup
-        problems = coach.skills.errors(setup, "phase_setup")
-    if problems:
-        raise ToolError(f"{key}: " + "; ".join(problems))
-    with coach.db.transaction():
-        coach.db.execute("UPDATE phases SET setup = ? WHERE id = ?", (json.dumps(setup), phase["id"]))
-        # from today on; earlier days keep the value they had (phases.params_on)
-        phases.record_setup_change(coach, phase["id"], {key: value}, valid_from=now.date(),
-                                   source=phases.SETUP_VALUE_SOURCE, now=now)
-    return {"updated": {key: value}, "phase_id": phase["phase_id"], "applies_from": now.date().isoformat()}
-
-
 def _with(values: dict[str, Any], key: str, value: Any) -> dict[str, Any]:
     out = json.loads(json.dumps(values))
     if key.startswith("logistics."):
@@ -284,7 +268,10 @@ def _with(values: dict[str, Any], key: str, value: Any) -> dict[str, Any]:
     return out
 
 
-def validate_value(coach, phase_id: str, key: str, value: Any) -> list[str]:
+def validate_value(coach, phase_id: str, key: str, value: Any, ranges: bool = True) -> list[str]:
+    """The value's problems. `ranges=False` (a change during the phase) leaves
+    out the phase's ranges for fat and the week-1 increase: they are advice
+    on the setup-change card then (features/setup_change.py)."""
     schema = coach.skills.schema("phase_setup")["properties"]
     if key.startswith("logistics."):
         subschema = schema["logistics"]["properties"][key.split(".", 1)[1]]
@@ -296,7 +283,7 @@ def validate_value(coach, phase_id: str, key: str, value: Any) -> list[str]:
     p = coach.skills.params(phase_id)
     if key in cut.SETUP_KEYS and phase_id != cut.PHASE_ID:
         problems.append("only a cut takes this value")
-    if key == "fat_g_per_kg_start":
+    if key == "fat_g_per_kg_start" and ranges:
         low, high = p["macros"]["fat_g_per_kg_min"], p["macros"]["fat_g_per_kg_max"]
         if value < low or (high is not None and value > high):
             problems.append(f"must be within {low}..{high} g/kg for this phase")
@@ -304,7 +291,9 @@ def validate_value(coach, phase_id: str, key: str, value: Any) -> list[str]:
         bounds = p["start"].get("week1_increase_kcal")
         if bounds is None:
             problems.append("this phase has no week-1 increase")
-        elif value is None or not bounds[0] <= value <= bounds[1]:
+        elif value is None:
+            problems.append("must be a number")
+        elif ranges and not bounds[0] <= value <= bounds[1]:
             problems.append(f"must be within {bounds[0]}..{bounds[1]} kcal")
     return problems
 

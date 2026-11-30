@@ -23,8 +23,8 @@ Read API for features:
   it, so a later change never rewrites a past day.
 - Setup history (migrations/23_setup_history.sql): `record_setup_change`
   adds changed values from the day they take effect (phase start, chat and
-  web through `record_setup_value`, approved calibration); `phases.setup`
-  keeps the latest values.
+  web through `record_setup_value`, approved calibration and setup changes);
+  `phases.setup` keeps the latest values.
 - `setup_value(coach, "logistics.weekly_checkin")`: one setup value of the active phase.
 - `targets(coach, day)`: the targets row in force on `day` in the phase of
   that day, active or ended (base maintenance,
@@ -78,19 +78,20 @@ MAX_ESTIMATE_WEEKS = 6  # the maintenance estimate uses at most the last 6 usabl
 ACTIVITY_DAYS = 28  # expected counted activity when no estimate window exists
 HISTORY_WEEKS = 16  # as far back as the first sync reads
 
-# Setup values that are calibration (changed later only through a proposal)
-# and values that only define the start (fixed for the phase).
+# Setup values that are calibration (the activity each session counts).
 CALIBRATION_KEYS = ("run_kcal_discount", "wrestling_kcal_per_session", "lifting_kcal_per_session")
 # The targets row an approved calibration change adds (its targets recomputed, surplus unchanged);
 # also the `setup_changes` source of the calibrated values.
 CALIBRATION_SOURCE = "calibration"
-# Other `setup_changes` (and targets) sources: the confirmed phase start, and
-# a setup value changed during the phase (chat and web, `record_setup_value`).
+# Other `setup_changes` (and targets) sources: the confirmed phase start, a
+# setup value changed during the phase that doesn't move targets (chat and
+# web, `record_setup_value`, applied directly), and an approved setup change
+# that does (setup_targets.py; ref: the proposal id). Its targets row has the
+# source SETUP_CHANGE_SOURCE when the average daily target moved (a calorie
+# change, `target_history`), else CALIBRATION_SOURCE.
 PHASE_START_SOURCE = "phase_start"
 SETUP_VALUE_SOURCE = "setup_value"
-START_KEYS = ("starting_calories_kcal", "starting_trend_weight_kg", "maintenance_estimate_kcal",
-              "maintenance_includes_activity", "fat_g_per_kg_start", "week1_increase_kcal",
-              "cut_level", "goal", "deficit_kcal")
+SETUP_CHANGE_SOURCE = "setup_change"
 
 
 # --- phases ---------------------------------------------------------------------

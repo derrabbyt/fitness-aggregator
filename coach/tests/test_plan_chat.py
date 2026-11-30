@@ -312,18 +312,17 @@ async def test_a_reason_after_a_reject_is_stored_and_a_life_reason_becomes_a_not
 
 
 async def ask_for_wrestling_500(coach, clock, model, day: str = "2026-12-08") -> dict:
-    """The user gives a new wrestling kcal value; record_setup_value refuses a
-    calibration value during a phase, so the chat proposes it. The proposal."""
+    """The user gives a new wrestling kcal value; during a phase
+    record_setup_value turns it into a card for the tap (coach-control 02). The proposal."""
     clock.current = at(day, 12)
     model.script(tool_call("record_setup_value", key="wrestling_kcal_per_session", value=500),
-                 tool_call("propose_change", type="calibration_change", new_values={"wrestling_kcal_per_session": 500},
-                           reason="You say wrestling burns about 500 kcal.", source="user_request"),
-                 reply("That goes through a proposal: tap Approve to count 500 from today."))
+                 reply("Tap Approve to count 500 from today."))
     await coach.on_message("wrestling is more like 500 kcal")
-    refused, proposed = model.results(len(model.requests) - 3)[0], model.results(len(model.requests) - 2)[0]
-    assert refused.is_error and "proposal" in refused.content["error"]
-    assert proposed.content["status"] == "open"
-    return proposed.content
+    recorded = model.results(len(model.requests) - 2)[0]
+    assert not recorded.is_error, recorded.content
+    proposal = recorded.content["proposal"]
+    assert (proposal["type"], proposal["status"]) == ("calibration_change", "open")
+    return proposal
 
 
 async def test_setup_values_in_chat_are_recorded(phase, clock, model):
@@ -345,7 +344,8 @@ async def test_an_approved_calibration_change_keeps_maintenance_and_moves_base_a
     weigh-ins since): carbs (2314.29 - 644 - 652.05) / 4 = 255 g."""
     result = await ask_for_wrestling_500(phase, clock, model)
     card = [m for m in outbox.sent if m.ref == f"proposal:{result['id']}"][-1]
-    assert "MyFitnessPal's goal: 2,314 kcal" in card.text and "activity comes on top" in card.text
+    assert "Wrestling kcal per session: 600 → 500 kcal" in card.text
+    assert "MyFitnessPal goal: 2,300 → 2,314 kcal" in card.text and "activity comes on top" in card.text
 
     await phase.on_button("approve_proposal", result["id"], at("2026-12-08", 13))
     await phase.on_button("approve_proposal", result["id"], at("2026-12-08", 13, 1))

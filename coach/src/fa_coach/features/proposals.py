@@ -175,6 +175,8 @@ def _counter_spec(original: dict[str, Any], number: float, raw: str) -> dict[str
         signed = raw.lstrip()[:1] in "+-−"
         delta = number if signed else abs(number) * (1 if original["delta_kcal"] > 0 else -1)
         return {"type": "calorie_change", "delta_kcal": delta}
+    if original["type"] == "setup_change":
+        return None  # its card has no counter: the user says the new value in chat
     keys = list(original["new_values"] or {})
     if len(keys) != 1:
         return None  # which value the number is for is the chat's question
