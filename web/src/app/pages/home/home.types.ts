@@ -51,7 +51,7 @@ export interface HomeTraining {
 
 /** web_home_banner.schema.json: only on today, null when nothing waits. */
 export interface HomeBanner {
-  proposal: { id: string; type: 'calorie_change' | 'calibration_change'; change: string } | null;
+  proposal: { id: string; type: 'calorie_change' | 'calibration_change' | 'setup_change'; change: string } | null;
   questions: number;
 }
 

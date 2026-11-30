@@ -8,7 +8,7 @@
   "additionalProperties": false,
   "properties": {
     "id": { "type": "string" },
-    "type": { "enum": ["calorie_change", "calibration_change"] },
+    "type": { "enum": ["calorie_change", "calibration_change", "setup_change"] },
     "source": {
       "enum": ["weekly_decision", "user_counter", "user_request", "phase_start", "phase_review"],
       "description": "user_counter: user replied to a proposal with their own number. user_request: user asked for a change unprompted. phase_review: code proposed a drifted calibration value at a phase review."
@@ -23,8 +23,8 @@
     "is_phase_first_change": { "type": "boolean", "default": false },
     "new_values": {
       "type": ["object", "null"],
-      "description": "calibration_change: new activity calibration values. Ranges as in phase_setup.schema.json; code checks them (guardrail out_of_range: advice on the user's own proposal, a block on the coach's), so a proposal may hold values outside them. Negative values and other keys are invalid_values.",
-      "additionalProperties": { "type": "number" },
+      "description": "calibration_change: new activity calibration values. Ranges as in phase_setup.schema.json; code checks them (guardrail out_of_range: advice on the user's own proposal, a block on the coach's), so a proposal may hold values outside them. Negative values and other keys are invalid_values. setup_change (record_setup_value during a phase, coach-control ticket 02): any phase_setup values that move targets, e.g. maintenance_estimate_kcal, fat_g_per_kg_start, or cut_level with the deficit_kcal code derived. A setup change is stored as calibration_change (the proposals table allows only the two older types) and reported as setup_change when new_values has a non-calibration key.",
+      "additionalProperties": { "type": ["number", "string", "boolean", "object", "null"] },
       "properties": {
         "run_kcal_discount": { "type": "number" },
         "wrestling_kcal_per_session": { "type": "number" },
@@ -89,7 +89,7 @@
       "then": { "required": ["delta_kcal"], "properties": { "delta_kcal": { "type": "number" } } }
     },
     {
-      "if": { "properties": { "type": { "const": "calibration_change" } } },
+      "if": { "properties": { "type": { "enum": ["calibration_change", "setup_change"] } } },
       "then": { "required": ["new_values"], "properties": { "new_values": { "type": "object", "minProperties": 1 } } }
     }
   ]

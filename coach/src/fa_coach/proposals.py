@@ -22,6 +22,14 @@ proposal, and applies it only after the user's tap. The model only asks.
   measured maintenance stays, so base moves); the MFP goal (base + surplus,
   a rest day) is set the same way when it moved. `mfp_goal_after` is the
   goal an approval would set, for the cards.
+- Setup changes (coach-control ticket 02): `record_setup_value` during a
+  phase turns a value that moves targets into a `setup_change` proposal
+  (`new_values`: setup keys, `setup_targets.py`; one with only calibration
+  keys is a `calibration_change`). Advice: the value ranges (out_of_range)
+  and the calorie rules for the change of the average daily target, as for
+  a calorie change of that size; only no room for carbs blocks it, with
+  `options`. Approval applies it through `setup_targets.apply`. See `_TYPE`
+  for how it is stored.
 - `reject(coach, id, now)`, `add_reason(coach, id, reason)`.
 - `get`, `listing`, `open_proposals`, `last_rejected`: proposal.schema.json dicts.
 - `changes_applied(coach, iso_week, now)`: approved changes not yet in a
@@ -60,7 +68,7 @@ import json
 import secrets
 from typing import TYPE_CHECKING, Any
 
-from . import macro_room, mfp_goal, phases, weekly_facts
+from . import macro_room, mfp_goal, phases, setup_targets, weekly_facts
 
 if TYPE_CHECKING:
     from .core import Coach
@@ -79,6 +87,11 @@ DECIDED = ("approved", "rejected", "superseded")
 # The user's own proposals: guardrails are advice, only HARD violations block.
 USER_SOURCES = ("user_request", "user_counter")
 HARD = ("invalid_values",)
+# The table's CHECK allows only calorie_change and calibration_change (no
+# migration for ticket 02), so a setup change is stored as calibration_change;
+# it is reported as setup_change when new_values has a non-calibration key
+# (`_proposal`).
+_TYPE = {"setup_change": "calibration_change"}
 
 
 class ProposalError(ValueError):
@@ -103,8 +116,8 @@ def propose(coach: "Coach", spec: dict[str, Any], now: datetime.datetime) -> dic
     values = spec.get("new_values")
     if kind == "calorie_change" and (delta is None or round(delta) == 0):
         raise ProposalError("a calorie change needs a non-zero delta_kcal")
-    if kind == "calibration_change" and not values:
-        raise ProposalError("a calibration change needs new_values")
+    if kind in ("calibration_change", "setup_change") and not values:
+        raise ProposalError(f"a {kind.replace('_', ' ')} needs new_values")
     original = None
     if spec.get("counter_of"):
         original = get(coach, spec["counter_of"])
@@ -128,9 +141,9 @@ def propose(coach: "Coach", spec: dict[str, Any], now: datetime.datetime) -> dic
             "INSERT INTO proposals (id, phase_row_id, type, source, status, based_on_week, reason, delta_kcal,"
             " is_phase_first_change, new_values, counter_of, returning_rejected_proposal_id, agent_disagrees,"
             " violations, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (proposal_id, phase["id"], kind, spec["source"], status, based_on, spec["reason"],
+            (proposal_id, phase["id"], _TYPE.get(kind, kind), spec["source"], status, based_on, spec["reason"],
              round(delta) if kind == "calorie_change" else None, int(bool(spec.get("is_phase_first_change"))),
-             json.dumps(values) if kind == "calibration_change" else None, spec.get("counter_of"),
+             json.dumps(values) if kind != "calorie_change" else None, spec.get("counter_of"),
              spec.get("returning_rejected_proposal_id"), spec.get("agent_disagrees"), json.dumps(violations),
              json.dumps(details), now.isoformat(timespec="seconds")),
         )
@@ -155,6 +168,14 @@ def _no_room(coach, phase, spec, today: Date) -> dict[str, Any] | None:
     if spec["type"] == "calorie_change":
         after = rest + round(spec["delta_kcal"])
         options = macro_room.change_options(p, weight, rest, round(spec["delta_kcal"]))
+    elif spec["type"] == "setup_change":
+        new = setup_targets.compute(coach, phase, current,
+                                    setup_targets.with_values(phase["setup"], spec["new_values"]), today)
+        p, weight, t = new["params"], new["weight"], new["targets"]
+        after = t["base_maintenance_kcal"] + t["surplus_kcal"]
+        # the rest day without the cut's deficit: what start_options measures a smaller deficit against
+        options = macro_room.start_options(p, phase["setup"], after + p["start"].get("deficit_kcal", 0), after,
+                                           weight)
     else:
         new = _calibrated(coach, phase, spec["new_values"], current, today)
         after = new["base_maintenance_kcal"] + current["surplus_kcal"]
@@ -173,7 +194,7 @@ def _identical(coach, phase, kind: str, delta, values) -> dict[str, Any] | None:
             continue
         if kind == "calorie_change" and round(p["delta_kcal"]) == round(delta):
             return p
-        if kind == "calibration_change" and p["new_values"] == values:
+        if kind in ("calibration_change", "setup_change") and p["new_values"] == values:
             return p
     return None
 
@@ -194,6 +215,8 @@ def _guardrails(coach, phase, spec, based_on: str | None, original, now) -> tupl
         if outside:
             found.append(("out_of_range", "; ".join(outside) + ". Values inside those ranges could pass.", None))
         return _pack(found)
+    if spec["type"] == "setup_change":
+        return _setup_change_guardrails(coach, phase, spec, based_on, now)
 
     d = p["decisions"]
     delta = round(spec["delta_kcal"])
@@ -247,6 +270,37 @@ def _guardrails(coach, phase, spec, based_on: str | None, original, now) -> tupl
         if wrong:
             found.append(("size_or_direction_mismatch", wrong, None))
     return _pack(found)
+
+
+def _setup_change_guardrails(coach, phase, spec, based_on, now) -> tuple[list[str], list[dict[str, Any]]]:
+    """A setup change: the calibration checks for its calibration values,
+    the phase's ranges for fat and the week-1 increase (out_of_range), and
+    the calorie rules for how far it moves the average daily target."""
+    values, p = spec["new_values"], phases.params(coach)
+    found = []
+    bad, outside = _invalid_values(coach, {k: v for k, v in values.items() if k in CALIBRATION_KEYS})
+    if bad:
+        found.append(("invalid_values", "; ".join(bad) + ".", None))
+    fat = values.get("fat_g_per_kg_start")
+    low, high = p["macros"]["fat_g_per_kg_min"], p["macros"]["fat_g_per_kg_max"]
+    if fat is not None and (fat < low or (high is not None and fat > high)):
+        outside.append(f"fat_g_per_kg_start = {fat} is outside this phase's {low}–{high} g/kg")
+    increase, bounds = values.get("week1_increase_kcal"), p["start"].get("week1_increase_kcal")
+    if increase is not None and bounds and not bounds[0] <= increase <= bounds[1]:
+        outside.append(f"week1_increase_kcal = {increase} is outside {bounds[0]}–{bounds[1]} kcal")
+    if outside:
+        found.append(("out_of_range", "; ".join(outside) + ".", None))
+    violations, details = _pack(found)
+    current = phases.targets(coach, now.date())
+    if current is not None:
+        new = setup_targets.compute(coach, phase, current, setup_targets.with_values(phase["setup"], values),
+                                    now.date())["targets"]
+        delta = round(new["avg_daily_target_kcal"] - current["avg_daily_target_kcal"])
+        if delta:
+            more = _guardrails(coach, phase, {"type": "calorie_change", "delta_kcal": delta,
+                                              "source": spec["source"]}, based_on, None, now)
+            violations, details = violations + more[0], details + more[1]
+    return violations, details
 
 
 def _size_or_direction(coach, phase, based: dict[str, Any], delta: int, first: bool, d) -> str | None:
@@ -380,6 +434,8 @@ async def approve(coach: "Coach", proposal_id: str, now: datetime.datetime) -> d
             outcome = None
         elif proposal["type"] == "calorie_change":
             outcome = _apply_calories(coach, phase, proposal, current, today, now)
+        elif proposal["type"] == "setup_change":
+            outcome = setup_targets.apply(coach, phase, proposal, current, today, now)
         else:
             outcome = _apply_calibration(coach, phase, proposal, current, today, now)
         others = []
@@ -475,6 +531,9 @@ def mfp_goal_after(coach: "Coach", proposal: dict[str, Any], today: Date) -> int
         return None
     if proposal["type"] == "calorie_change":
         return round(current["base_maintenance_kcal"] + current["surplus_kcal"] + proposal["delta_kcal"])
+    if proposal["type"] == "setup_change":
+        setup = setup_targets.with_values(phase["setup"], proposal["new_values"])
+        return setup_targets.compute(coach, phase, current, setup, today)["targets"]["mfp_goal"]["kcal"]
     return _calibrated(coach, phase, proposal["new_values"], current, today)["mfp_goal"]["kcal"]
 
 
@@ -640,15 +699,22 @@ def changes_applied(coach: "Coach", iso_week: str, now: datetime.datetime) -> li
 def describe_change(p: dict[str, Any]) -> str:
     if p["type"] == "calorie_change":
         return f"{round(p['delta_kcal']):+} kcal a day on average"
+    if p["type"] == "setup_change":
+        return ", ".join(f"{setup_targets.label(k).lower()} → {setup_targets.value_text(k, v)}"
+                         for k, v in p["new_values"].items())
     return ", ".join(f"{k.replace('_', ' ')} → {v}" for k, v in p["new_values"].items())
 
 
 def _proposal(row) -> dict[str, Any]:
     violations = json.loads(row["violations"])
     details = json.loads(row["details"])
+    values = json.loads(row["new_values"]) if row["new_values"] else None
+    kind = row["type"]
+    if kind == "calibration_change" and values and any(k not in CALIBRATION_KEYS for k in values):
+        kind = "setup_change"  # stored as calibration_change (`_TYPE`)
     return {
         "id": row["id"],
-        "type": row["type"],
+        "type": kind,
         "source": row["source"],
         "status": row["status"],
         "created_at": row["created_at"],
@@ -657,7 +723,7 @@ def _proposal(row) -> dict[str, Any]:
         "reason": row["reason"],
         "delta_kcal": row["delta_kcal"],
         "is_phase_first_change": bool(row["is_phase_first_change"]),
-        "new_values": json.loads(row["new_values"]) if row["new_values"] else None,
+        "new_values": values,
         "counter_of": row["counter_of"],
         "returning_rejected_proposal_id": row["returning_rejected_proposal_id"],
         "agent_disagrees": row["agent_disagrees"],

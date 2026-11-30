@@ -141,13 +141,13 @@ export interface WeekDecision {
 /** A proposal, read-only: approve / reject / counter stay in Telegram. */
 export interface Proposal {
   id: string;
-  type: 'calorie_change' | 'calibration_change';
+  type: 'calorie_change' | 'calibration_change' | 'setup_change';
   source: 'weekly_decision' | 'user_counter' | 'user_request' | 'phase_start' | 'phase_review';
   status: ProposalStatus;
   based_on_week: string | null;
   change: string;
   delta_kcal: number | null;
-  new_values: Record<string, number> | null;
+  new_values: Record<string, unknown> | null;
   reason: string;
   agent_disagrees: string | null;
   user_reason: string | null;

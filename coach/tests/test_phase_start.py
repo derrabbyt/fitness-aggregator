@@ -304,7 +304,7 @@ async def test_edit_returns_to_collecting_and_a_new_preview_can_be_confirmed(die
     assert model.requests[-1].prefix_skills == ("coach-core", "phase-reverse-bulk")
 
 
-async def test_after_the_start_photos_can_be_switched_off_but_calibration_needs_a_proposal(
+async def test_after_the_start_photos_switch_off_at_once_and_calibration_waits_for_a_tap(
         diet_history, model, outbox):
     coach = diet_history
     await start_and_collect(coach, model)
@@ -321,9 +321,12 @@ async def test_after_the_start_photos_can_be_switched_off_but_calibration_needs_
 
     await coach.on_message("no more photos, and lifting is more like 400")
 
-    assert [r.is_error for r in model.results(start)] == [False, True]
+    photos, lifting = model.results(start)
+    assert not photos.is_error and not lifting.is_error
     assert phases.params(coach)["measurements"]["photos_enabled"] is False
-    assert phases.params(coach)["activity"]["lifting_kcal_per_session"] == 300
+    assert phases.params(coach)["activity"]["lifting_kcal_per_session"] == 300  # until the tap
+    assert lifting.content["proposal"]["new_values"] == {"lifting_kcal_per_session": 400}
+    assert any(m.ref == f"proposal:{lifting.content['proposal']['id']}" for m in outbox.sent)
 
 
 async def test_confirm_hooks_run_once_after_the_phase_is_stored(diet_history, model, outbox, monkeypatch):

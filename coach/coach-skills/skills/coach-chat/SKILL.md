@@ -88,8 +88,10 @@ is down), say you can't look it up right now.
   context note tagged `other_location` for that day (context-log); those sessions aren't
   judged.
 - **CC-SETUP** – A setup value ("wrestling is about 500 kcal", "check-ins on Sunday
-  evening", "photos off") → `record_setup_value`. Run discount, wrestling and lifting kcal
-  outside phase start go through `propose_change` (`calibration_change`, `source: user_request`).
+  evening", "photos off", "my maintenance is more like 2,400") → `record_setup_value`, any
+  value, any time. When it returns `proposal`, code sent a card with old → new targets: nothing
+  changed yet, it applies on the user's tap (the coach's advice is on the card). With
+  `applied: false` there's no room for carbs: offer the `options`.
 - **CC-BODY-FAT** – The user's own body-fat estimate ("I'd say I'm at 18 %") →
   `record_body_fat` (with the date they mean, default today). It wins over the photo
   estimate for that date. Never a scale's body-fat reading: say why instead of storing it.
