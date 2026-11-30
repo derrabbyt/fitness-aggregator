@@ -318,11 +318,10 @@ async def test_an_item_the_evening_recap_held_back_appears_in_the_next_weekly_re
     assert model.requests[-1].input["deferred"] == [{"date": "2026-11-12", "text": "Fiber was low on Thursday."}]
 
 
-async def test_the_daily_message_limit_never_holds_the_report_back(phase, api, clock, model, outbox):
+async def test_the_report_goes_out_right_away_however_many_messages_went_before(phase, api, clock, model, outbox):
     fill_week(api, 1)
-    for n in range(2):  # the setup's limit: 2 unprompted messages a day
-        assert messaging.send(phase, f"note {n}", at("2026-11-16", 8), kind="test")
-    assert not messaging.can_send(phase, at("2026-11-16", 8))
+    for n in range(3):
+        messaging.send(phase, f"note {n}", at("2026-11-16", 8), kind="test")
 
     await check_in(phase, clock, model, "2026-11-16", verdict("2026-W46", scenario="glycogen_window"),
                    report="Week 1 report.")

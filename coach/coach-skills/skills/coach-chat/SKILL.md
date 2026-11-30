@@ -32,8 +32,10 @@ is down), say you can't look it up right now.
 - **CC-REQUEST** – "Can I go up 300?" / "I want to cut now". Weigh it against the data: what
   the current week and confirmation status say, what the guardrails allow, the trade-off.
   If the user still wants it and it's a calorie or calibration change, call
-  `propose_change` (`source: user_request`). If the guardrails block it, say which one and
-  when it could pass. A phase change needs the phase-start command; offer it. "What should
+  `propose_change` (`source: user_request`). Guardrails never block the user's own request:
+  code sends the card and lists what it breaks (`advice`) as your advice; don't repeat the
+  list, say in a line what you'd do instead. Only arithmetic blocks it (`invalid_values`,
+  no room for carbs): offer the result's `options`. A phase change needs the phase-start command; offer it. "What should
   MyFitnessPal show?": its goal is a rest day (base maintenance + surplus, `get_targets`);
   activity comes on top, exact in each day's target here.
 - **CC-TODAY** – "How much is left today?" / "how did Tuesday balance out?" → `get_today`
@@ -50,8 +52,8 @@ is down), say you can't look it up right now.
 - **CC-COUNTER** – After the counter button, a reply that is just a number ("+50", "make it
   80") is handled by code and never reaches you. Anything else that counters an open
   proposal (`counter_awaited` in the state, or "go +50 instead, I'm hungry") →
-  `propose_change` with `source: user_counter`, `counter_of` = that proposal. It's applied after approval if
-  it passes the guardrails. If you'd choose differently, say why in one sentence
+  `propose_change` with `source: user_counter`, `counter_of` = that proposal. Like a request, it gets a card
+  whatever the guardrails say (they become advice). If you'd choose differently, say why in one sentence
   (`agent_disagrees`) – once, without arguing.
 - **CC-REJECT-REASON** – A reason given after a rejection (code asks "why? – optional" after
   the reject button) → `add_rejection_reason`, plus a context note if it's about life or

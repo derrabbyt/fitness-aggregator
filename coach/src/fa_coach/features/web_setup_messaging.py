@@ -1,6 +1,7 @@
 """Setup › Messaging (coach-web ticket 10): when the coach writes. The weekly
-check-in (weekday and time), the evening reminder time, the daily limit of
-unprompted messages and the step-floor window (`soft_floor_min_days`). Each
+check-in (weekday and time), the evening reminder time (also when the day's
+non-urgent messages go out, bundled: messaging.py) and the step-floor window
+(`soft_floor_min_days`). Each
 saves directly (`setup/messaging` {field, value}), through chat's
 `record_setup_value` with the `logistics.<field>` key.
 """
@@ -12,7 +13,7 @@ from .. import phases, views
 from ..registry import registry
 from . import web_setup
 
-FIELDS = ("weekly_checkin", "evening_reminder_time", "max_unprompted_messages_per_day", "soft_floor_min_days")
+FIELDS = ("weekly_checkin", "evening_reminder_time", "soft_floor_min_days")
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 
@@ -20,7 +21,6 @@ def _values(coach) -> dict[str, Any]:
     p = phases.params(coach)
     m = p["messaging"]
     return {"weekly_checkin": m.get("weekly_checkin"), "evening_reminder_time": m.get("evening_reminder_time"),
-            "max_unprompted_messages_per_day": m.get("max_unprompted_messages_per_day"),
             "soft_floor_min_days": p["activity"].get("soft_floor_min_days")}
 
 
@@ -28,11 +28,9 @@ def _values(coach) -> dict[str, Any]:
 def summary(coach, query: dict[str, str], now: datetime.datetime) -> dict[str, Any]:
     v = _values(coach)
     check_in = v["weekly_checkin"]
-    limit = v["max_unprompted_messages_per_day"]
     parts = [
         f"Check-in {check_in[:1].upper()}{check_in[1:]}" if check_in else "No check-in day",
-        f"reminder {v['evening_reminder_time']}" if v["evening_reminder_time"] else "no evening reminder",
-        f"{limit} message{'' if limit == 1 else 's'} a day" if limit else "no message limit",
+        f"evening message {v['evening_reminder_time']}" if v["evening_reminder_time"] else "no evening message",
     ]
     return {"summary": " · ".join(parts)}
 
@@ -46,7 +44,6 @@ def messaging(coach, query: dict[str, str], now: datetime.datetime) -> dict[str,
         "editable": web_setup.editable(coach),
         "weekly_checkin": {"day": day, "time": time} if check_in else None,
         "evening_reminder_time": v["evening_reminder_time"],
-        "max_unprompted_messages_per_day": v["max_unprompted_messages_per_day"],
         "soft_floor_min_days": v["soft_floor_min_days"],
     }
 
@@ -54,8 +51,7 @@ def messaging(coach, query: dict[str, str], now: datetime.datetime) -> dict[str,
 @registry.web_command("setup/messaging")
 async def set_messaging(coach, body: dict[str, Any], now: datetime.datetime) -> dict[str, Any]:
     """{field, value}: one messaging value (field: weekly_checkin as 'sun 18:00',
-    evening_reminder_time 'HH:MM', max_unprompted_messages_per_day,
-    soft_floor_min_days; null clears it). Returns the section."""
+    evening_reminder_time 'HH:MM', soft_floor_min_days; null clears it). Returns the section."""
     web_setup.require_editable(coach)
     name = views.field(body, "field")
     if name not in FIELDS:

@@ -112,7 +112,7 @@ async def test_a_partial_evening_asks_instead_of_the_recap(reverse, api, model, 
     assert "158" in card.text
     assert labels(card) == ["That's all I ate", "I'll log the rest"]
     assert model.requests == []  # no recap on a day in question
-    assert messaging.sent_today(reverse, at("2026-11-10")) == 1  # counts toward the limit
+    assert messaging.sent_today(reverse, at("2026-11-10")) == 1
 
     await reverse.run_due_jobs(at("2026-11-10", datetime.time(22)))
     assert len(questions(outbox)) == 1  # once
@@ -178,43 +178,40 @@ async def test_after_real_the_recap_counts_the_confirmed_day(reverse, api, model
     assert week["actual_kcal_so_far"] == 12000 + 2300
 
 
-# --- found later: asked with the next message -------------------------------------------
+# --- found later: asked right after that sync (urgent) ------------------------------------
 
 
-async def test_a_day_found_at_a_later_sync_is_asked_once_after_the_next_message(reverse, api, clock, outbox):
+async def test_a_day_found_at_a_later_sync_is_asked_right_away_and_once(reverse, api, clock, outbox):
     coach = reverse
     phase_week_1(api)
     api.days["2026-11-11"]["food"] = food(158)  # Wednesday: no evening question (say the job was down)
     clock.current = at("2026-11-12", datetime.time(8))
-    await coach.sync()
-    assert outbox.items == []  # a sync alone sends nothing
 
-    assert messaging.send(coach, "Morning note.", at("2026-11-12", datetime.time(9)), kind="test")
+    await coach.sync()
 
     [card] = questions(outbox)
-    assert outbox.texts == ["Morning note.", card.text]
+    assert outbox.sent == [card]
     assert card.text.startswith("Yesterday: 158 kcal")
-    assert messaging.sent_today(coach, at("2026-11-12")) == 2  # the question counts
+    assert messaging.sent_today(coach, at("2026-11-12")) == 1
 
+    clock.current = at("2026-11-13", datetime.time(9))
     await coach.sync()
-    messaging.send(coach, "Next day.", at("2026-11-13", datetime.time(9)), kind="test")
     assert len(questions(outbox)) == 1  # asked once
 
 
-async def test_a_question_past_the_daily_limit_waits_for_the_next_message(reverse, api, clock, outbox):
+async def test_every_day_found_is_asked_however_many_went_before(reverse, api, clock, outbox):
     coach = reverse
     phase_week_1(api, **{"2026-11-11": 158})
     clock.current = at("2026-11-12", datetime.time(8))
     await coach.sync()
-    messaging.send(coach, "one", at("2026-11-12", datetime.time(8)), kind="test")  # the question goes after it
+    for hour in (8, 9):
+        messaging.send(coach, "something else", at("2026-11-12", datetime.time(hour)), kind="test")
     outbox.clear()
     log(api, "2026-11-10", 300)  # Tuesday edited down later: another partial day
+
+    clock.current = at("2026-11-12", datetime.time(10))
     await coach.sync()
 
-    messaging.send(coach, "too many", at("2026-11-12", datetime.time(10)), kind="test")
-    assert outbox.items == []  # the limit (2) is reached: neither goes
-
-    messaging.send(coach, "next day", at("2026-11-13", datetime.time(9)), kind="test")
     [card] = questions(outbox)
     assert "300 kcal" in card.text
 
@@ -225,10 +222,8 @@ async def test_a_question_past_the_daily_limit_waits_for_the_next_message(revers
 
 async def test_a_partial_day_is_asked_without_a_phase(coach, api, outbox):
     diet_history(api, **{"2026-11-04": 158})
-    await coach.sync()
-    assert outbox.items == []  # a sync alone sends nothing
 
-    messaging.send(coach, "Morning note.", at("2026-11-09", datetime.time(9)), kind="test")
+    await coach.sync()
 
     [card] = questions(outbox)
     assert card.text.startswith("Wed 4 Nov: 158 kcal")
@@ -237,9 +232,8 @@ async def test_a_partial_day_is_asked_without_a_phase(coach, api, outbox):
 
 async def test_no_implausible_question_without_a_target(coach, api, outbox):
     diet_history(api, **{"2026-11-04": 12000})
-    await coach.sync()
 
-    messaging.send(coach, "Morning note.", at("2026-11-09", datetime.time(9)), kind="test")
+    await coach.sync()
 
     assert questions(outbox) == []
 
@@ -248,7 +242,6 @@ async def test_a_day_confirmed_without_a_phase_makes_its_week_usable(coach, api,
     diet_history(api, **{"2026-11-04": 158})  # week 4 of 4
     await coach.sync()
     assert estimate(coach)["usable_weeks"] != 4
-    messaging.send(coach, "Morning note.", at("2026-11-09", datetime.time(9)), kind="test")
     [card] = questions(outbox)
 
     await tap(coach, card, "That's all I ate", at("2026-11-09", datetime.time(9, 5)))
@@ -307,8 +300,7 @@ async def test_a_confirmation_lapses_when_the_day_changes_in_mfp(reverse, api, c
     wednesday = next(d for d in facts["intake"]["daily"] if d["date"] == "2026-11-11")
     assert wednesday["confirmed"] is False and wednesday["logged"] == "partial"
     assert facts["data_quality"]["food_log_complete"] is False
-    messaging.send(coach, "Next message.", at("2026-11-16", datetime.time(8)), kind="test")
-    card = questions(outbox)[-1]
+    card = questions(outbox)[-1]  # asked at that sync
     assert len(questions(outbox)) == 2 and "400 kcal" in card.text  # checked again
 
 

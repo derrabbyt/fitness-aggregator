@@ -539,7 +539,6 @@
     },
     "messaging": {
       "missing_log_reminders_per_day": 1,
-      "max_unprompted_messages_per_day": null,
       "weekly_checkin": null,
       "evening_reminder_time": null
     },

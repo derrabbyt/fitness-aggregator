@@ -13,7 +13,9 @@ const STATUS: Record<Proposal['status'], string> = {
 
 /**
  * One proposal, read-only: what it changes, why, the new target and MFP goal,
- * and a guardrail's reason when it blocked it. No actions: approve, reject
+ * and a guardrail's reason when it blocked it (on your own request or
+ * counter, which guardrails never block, the rules it breaks as the coach's
+ * advice). No actions: approve, reject
  * and counter happen in Telegram. Given the week's `decision` (the proposal
  * that decision made), it is the Decision card: the decision as the headline
  * and its reason, so the two never say the same thing twice.
@@ -48,6 +50,7 @@ const STATUS: Record<Proposal['status'], string> = {
       </dl>
 
       @if (!p.guardrail.passed) {
+        @if (p.status !== 'blocked_by_guardrail') { <p class="advice t2 small">The coach advises against it:</p> }
         <ul class="rails">
           @for (g of p.guardrail.details; track $index) { <li class="small">{{ g.text }}</li> }
         </ul>
@@ -67,6 +70,8 @@ const STATUS: Record<Proposal['status'], string> = {
     dt { color: var(--text-2); }
     dd { margin: 0; font-weight: 500; text-align: right; }
     dl:empty { display: none; }
+    .advice { margin: 12px 0 0; }
+    .advice + .rails { margin-top: 8px; }
     .rails { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
     .rails li { padding: 8px 10px; border-radius: var(--radius-inner); background: var(--inset); color: var(--text-2); }
     .meta { margin: 12px 0 0; }

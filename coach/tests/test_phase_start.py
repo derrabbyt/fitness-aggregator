@@ -35,7 +35,6 @@ SETUP = {
     "waist_cm_start": 84.5,
     "logistics.weekly_checkin": "sun 18:00",
     "logistics.evening_reminder_time": "20:30",
-    "logistics.max_unprompted_messages_per_day": 2,
     "logistics.soft_floor_min_days": 5,
 }
 CLASSES = [{"exercise_id": "bench-press", "classification": "counts", "reason": "main compound"},

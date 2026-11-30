@@ -246,14 +246,14 @@ def blocked(model) -> dict:
     return result
 
 
-async def test_a_change_above_the_max_is_blocked(phase, api, clock, model, outbox):
+async def test_a_request_above_the_max_opens_with_the_max_as_advice(phase, api, clock, model, outbox):
     await two_c_weeks(phase, api, clock, model)
 
     result = await request(phase, clock, model, type="calorie_change", delta_kcal=300)
 
-    assert result["status"] == "blocked_by_guardrail"
+    assert result["status"] == "open"
     assert result["guardrail"]["violations"][0] == "exceeds_max_change"
-    assert "±200 kcal" in result["guardrail"]["details"][0]["text"]
+    assert result["advice"][0]["violation"] == "exceeds_max_change" and "±200 kcal" in result["advice"][0]["text"]
 
 
 async def test_a_change_too_soon_after_the_last_one_is_locked_out(phase, api, clock, model, outbox):
@@ -368,7 +368,7 @@ async def request(coach, clock, model, **args) -> dict:
     return model.results(len(model.requests) - 2)[0].content
 
 
-async def test_a_request_based_on_an_unusable_week_is_blocked(phase, api, clock, model, outbox):
+async def test_a_request_based_on_an_unusable_week_gets_that_as_advice(phase, api, clock, model, outbox):
     await three_weeks(phase, api, clock, model)
     await check_in(phase, clock, model, "2026-11-30", verdict("2026-W48", scenario="C", direction="increase"))
     fill_week(api, 4, weigh_ins=2)
@@ -378,9 +378,10 @@ async def test_a_request_based_on_an_unusable_week_is_blocked(phase, api, clock,
 
     assert "week_unusable" in result["guardrail"]["violations"] and result["based_on_week"] == "2026-W49"
     assert "adherence_gate" not in result["guardrail"]["violations"]
+    assert result["status"] == "open" and "week_unusable" in [a["violation"] for a in result["advice"]]
 
 
-async def test_a_request_based_on_a_failed_adherence_week_is_blocked(phase, api, clock, model, outbox):
+async def test_a_request_based_on_a_failed_adherence_week_gets_that_as_advice(phase, api, clock, model, outbox):
     await three_weeks(phase, api, clock, model)
     await check_in(phase, clock, model, "2026-11-30", verdict("2026-W48", scenario="C", direction="increase"))
     fill_week(api, 4, kcal=2600)
@@ -390,6 +391,7 @@ async def test_a_request_based_on_a_failed_adherence_week_is_blocked(phase, api,
     result = await request(phase, clock, model, type="calorie_change", delta_kcal=100)
 
     assert "adherence_gate" in result["guardrail"]["violations"]
+    assert result["status"] == "open" and "adherence_gate" in [a["violation"] for a in result["advice"]]
 
 
 async def test_a_phase_review_proposal_is_not_accepted(phase, api, clock, model, outbox):
@@ -402,13 +404,24 @@ async def test_a_phase_review_proposal_is_not_accepted(phase, api, clock, model,
     assert proposals.listing(phase) == []
 
 
-async def test_calibration_values_out_of_range_are_blocked(phase, api, clock, model, outbox):
+async def test_calibration_values_out_of_range_are_advice_on_a_request(phase, api, clock, model, outbox):
     result = await request(phase, clock, model, type="calibration_change",
                            new_values={"run_kcal_discount": 1.5, "wrestling_kcal_per_session": 500})
 
+    assert result["status"] == "open"
+    assert [a["violation"] for a in result["advice"]] == ["out_of_range"]
+    assert "run_kcal_discount = 1.5 is outside 0–1" in result["advice"][0]["text"]
+    assert "The coach advises against it" in [m for m in outbox.sent if m.buttons][-1].text
+
+
+async def test_a_negative_or_unknown_calibration_value_is_blocked(phase, api, clock, model, outbox):
+    result = await request(phase, clock, model, type="calibration_change",
+                           new_values={"lifting_kcal_per_session": -10, "soft_step_floor": 8000})
+
     assert result["status"] == "blocked_by_guardrail"
     assert result["guardrail"]["violations"] == ["invalid_values"]
-    assert "run_kcal_discount" in result["guardrail"]["details"][0]["text"]
+    text = result["guardrail"]["details"][0]["text"]
+    assert "lifting_kcal_per_session = -10" in text and "soft_step_floor isn't a calibration value" in text
     assert not [m for m in outbox.sent if m.buttons]
 
 

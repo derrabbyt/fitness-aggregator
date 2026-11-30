@@ -14,9 +14,10 @@ const DAYS: readonly { id: Weekday; name: string }[] = [
 ];
 
 /**
- * Setup › Messaging: when the coach writes. Each value saves directly
- * (`setup/messaging` {field, value}, chat's record_setup_value); an empty
- * value turns it off.
+ * Setup › Messaging: when the coach writes. The evening message is the
+ * evening reminder plus the day's other non-urgent messages, bundled. Each
+ * value saves directly (`setup/messaging` {field, value}, chat's
+ * record_setup_value); an empty value turns it off.
  */
 @Component({
   selector: 'app-messaging-page',
@@ -40,26 +41,13 @@ const DAYS: readonly { id: Weekday; name: string }[] = [
               <input type="time" aria-label="Check-in time" [value]="draft()" (input)="draft.set(value($event))" />
             </app-edit-row>
 
-            <app-edit-row label="Evening reminder"
+            <app-edit-row label="Evening message"
                           [value]="v.evening_reminder_time ?? ''" [editable]="v.editable"
                           [editing]="edit.open() === 'evening_reminder_time'" [busy]="edit.busy() === 'evening_reminder_time'"
                           [error]="edit.errorFor('evening_reminder_time')" [notice]="edit.noticeFor('evening_reminder_time')"
                           (edit)="start('evening_reminder_time', v)" (cancel)="edit.cancel()" (save)="save('evening_reminder_time', 'time')">
               <input type="time" aria-label="Evening reminder time" [value]="draft()" (input)="draft.set(value($event))" />
               <span class="unit">empty: off</span>
-            </app-edit-row>
-
-            <app-edit-row label="Coach messages a day"
-                          [value]="count(v.max_unprompted_messages_per_day, 'message')" [editable]="v.editable"
-                          [editing]="edit.open() === 'max_unprompted_messages_per_day'"
-                          [busy]="edit.busy() === 'max_unprompted_messages_per_day'"
-                          [error]="edit.errorFor('max_unprompted_messages_per_day')"
-                          [notice]="edit.noticeFor('max_unprompted_messages_per_day')"
-                          (edit)="start('max_unprompted_messages_per_day', v)" (cancel)="edit.cancel()"
-                          (save)="save('max_unprompted_messages_per_day', 'int')">
-              <input type="number" inputmode="numeric" min="1" step="1" aria-label="Coach messages a day"
-                     [value]="draft()" (input)="draft.set(value($event))" />
-              <span class="unit">a day</span>
             </app-edit-row>
 
             <app-edit-row label="Step-floor nudge after"

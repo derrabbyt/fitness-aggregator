@@ -32,8 +32,7 @@ SETUP = {
     "time_goal_weeks": None,
     "photos_enabled": True,
     "waist_cm_start": 84.5,
-    "logistics": {"weekly_checkin": "sun 18:00", "evening_reminder_time": "20:30",
-                  "max_unprompted_messages_per_day": 2, "soft_floor_min_days": 5},
+    "logistics": {"weekly_checkin": "sun 18:00", "evening_reminder_time": "20:30", "soft_floor_min_days": 5},
 }
 
 
@@ -91,7 +90,7 @@ def reminders(outbox) -> list[str]:
 
 async def test_the_reminder_goes_out_once_the_evening_before_the_due_date(coach, make_coach, outbox):
     activate(coach)  # evening reminder time 20:30
-    await coach.run_due_jobs(at("2026-11-09", 9))
+    await coach.run_due_jobs(at("2026-11-09", 20, 30))  # the baseline photo reminder
     outbox.clear()
 
     await coach.run_due_jobs(at("2026-11-21", 20, 30))
@@ -112,13 +111,14 @@ async def test_the_reminder_goes_out_once_the_evening_before_the_due_date(coach,
 
 async def test_a_missed_evening_is_reminded_once_on_the_due_day(coach, outbox):
     activate(coach)
-    await coach.run_due_jobs(at("2026-11-09", 9))
+    await coach.run_due_jobs(at("2026-11-09", 20, 30))  # the baseline photo reminder
     outbox.clear()
 
     await coach.run_due_jobs(at("2026-11-23", 6, 59))  # the coach was down the evening before
     assert reminders(outbox) == []
 
     await coach.run_due_jobs(at("2026-11-23", 7))
+    assert reminders(outbox) == []  # non-urgent: in the evening message
     await coach.run_due_jobs(at("2026-11-23", 20, 30))
 
     [text] = reminders(outbox)
@@ -143,6 +143,8 @@ async def test_the_baseline_photo_set_is_asked_for_on_the_start_date_without_the
     activate(coach)
 
     await coach.run_due_jobs(at("2026-11-09", 9))
+    assert reminders(outbox) == []  # held for the evening message
+    await coach.run_due_jobs(at("2026-11-09", 20, 30))
 
     [text] = reminders(outbox)
     assert "photo" in text.lower() and "waist" not in text.lower()
@@ -154,29 +156,24 @@ async def test_a_missed_due_date_is_reminded_late_but_only_for_the_current_perio
     activate(coach)
 
     await coach.run_due_jobs(at("2026-11-26", 12))  # the coach was down on 23 Nov
+    await coach.run_due_jobs(at("2026-11-26", 20, 30))  # in the evening message
 
     [text] = reminders(outbox)
     assert "waist" in text.lower() and "photo" in text.lower()
 
 
-async def test_reminders_count_toward_the_daily_message_limit(coach, outbox):
-    activate(coach)  # at most 2 unprompted messages a day
-    await coach.run_due_jobs(at("2026-11-09", 9))  # the baseline photo reminder
-    assert messaging.sent_today(coach, at("2026-11-09", 9)) == 1
+async def test_reminders_go_out_however_many_messages_went_before(coach, outbox):
+    """No daily cap: before, a reminder past the limit waited for the due morning."""
+    activate(coach)
+    await coach.run_due_jobs(at("2026-11-09", 20, 30))  # the baseline photo reminder
     outbox.clear()
+    for hour in (6, 7, 8):
+        messaging.send(coach, "something else", at("2026-11-22", hour), kind="test")
 
-    early = at("2026-11-22", 6)
-    assert messaging.send(coach, "one", early, kind="test") and messaging.send(coach, "two", early, kind="test")
-    outbox.clear()
     await coach.run_due_jobs(at("2026-11-22", 20, 30))
-    await coach.run_due_jobs(at("2026-11-23", 6, 59))
-    assert reminders(outbox) == []  # held back by the limit, not lost
 
-    await coach.run_due_jobs(at("2026-11-23", 7))
-    await coach.run_due_jobs(at("2026-11-23", 8))
     [text] = reminders(outbox)
-    assert "waist" in text.lower() and "photo" in text.lower()
-    assert messaging.sent_today(coach, at("2026-11-23", 8)) == 1
+    assert "tomorrow morning" in text.lower() and "waist" in text.lower() and "photo" in text.lower()
 
 
 async def test_no_reminder_without_an_active_phase(coach, outbox):
