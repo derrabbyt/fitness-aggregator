@@ -138,6 +138,80 @@ async def test_short_history_prefills_nothing_it_cannot_read(coach, api, model):
         assert prefill[key]["missing"]  # says why, so the coach asks instead of guessing
 
 
+async def test_the_maintenance_prefill_carries_the_back_calculation_inputs(diet_history, api, model):
+    """Code hands the model its raw back-calculation: the window, average
+    intake, weight change, usable weeks and the counted activity it takes off
+    for base maintenance. The 400 kcal Strava run on Tue 3 Nov counts only
+    once the run discount is known: 0.75 x 400 / 28 days = 10.71 kcal a day,
+    base 2536 - 10.71 = 2525 (the preview's base, test above)."""
+    api.days["2026-11-03"]["exercises"] = [run(400, 7, 40)]
+    await diet_history.sync()
+    model.script(reply("Here is what I read."))
+
+    await diet_history.on_message("start reverse")
+
+    maintenance = model.requests[-1].input["setup"]["prefill"]["maintenance_estimate_kcal"]
+    assert maintenance["value"] == 2536
+    calc = maintenance["back_calculation"]
+    assert (calc["start"], calc["end"], calc["usable_weeks"], calc["min_weeks"]) == ("2026-10-12", "2026-11-08", 4, 3)
+    assert (calc["avg_intake_kcal"], calc["weight_change_kg"], calc["back_calculated_kcal"]) == (2000, -1.5, 2536)
+    activity = calc["activity"]
+    assert activity["avg_counted_kcal"] is None and "run_kcal_discount" in activity["missing"]
+    assert activity["how"]  # how activity is treated, so the model can explain it
+
+    model.script(tool_calls(("record_setup_value", {"key": "run_kcal_discount", "value": 0.75})), reply("Noted."))
+    await diet_history.on_message("run discount 0.75")
+    model.script(reply("ok"))
+    await diet_history.on_message("and?")
+    activity = model.requests[-1].input["setup"]["prefill"]["maintenance_estimate_kcal"]["back_calculation"][
+        "activity"]
+    assert (activity["avg_counted_kcal"], activity["base_kcal"]) == (11, 2525)
+    assert (activity["start"], activity["end"]) == ("2026-10-12", "2026-11-08")
+
+
+async def test_with_too_little_data_the_model_still_proposes_maintenance_and_the_user_value_wins(
+        coach, api, model, outbox):
+    """One logged week: no back-calculated value (code needs 3 usable weeks),
+    but the model gets what code has and proposes a number anyway; the user
+    overrides it and the preview uses the user's 2250 (no counted activity in
+    the last 28 days, so base = 2250; week 1 = 2000 + 300, surplus +50)."""
+    for n in range(7):
+        api.days[(datetime.date(2026, 11, 2) + datetime.timedelta(days=n)).isoformat()] = {
+            "food": food(2000), "weight_kg": 80.5, "steps": 9000}
+    await coach.sync()
+    model.script(reply("Not enough clean weeks for a back-calculation, so my estimate: about 2,400 kcal. OK?"))
+
+    await coach.on_message("start reverse")
+
+    maintenance = model.requests[0].input["setup"]["prefill"]["maintenance_estimate_kcal"]
+    assert maintenance["value"] is None and maintenance["missing"]
+    calc = maintenance["back_calculation"]
+    assert (calc["usable_weeks"], calc["min_weeks"]) == (1, 3)
+    assert (calc["start"], calc["end"], calc["avg_intake_kcal"]) == ("2026-11-02", "2026-11-08", 2000)
+    assert calc["weight_change_kg"] is None and calc["back_calculated_kcal"] is None  # one week has no change
+    assert outbox.texts == ["Not enough clean weeks for a back-calculation, so my estimate: about 2,400 kcal. OK?"]
+
+    start = len(model.requests)
+    model.script(tool_calls(("record_setup_value", {"key": "maintenance_estimate_kcal", "value": 2400})),
+                 reply("2,400 it is."))
+    await coach.on_message("ok")
+    model.script(tool_calls(("record_setup_value", {"key": "maintenance_estimate_kcal", "value": 2250})),
+                 reply("2,250 then."))
+    await coach.on_message("actually make it 2250")
+    calls = [("record_setup_value", {"key": k, "value": v}) for k, v in SETUP.items()
+             if k != "maintenance_estimate_kcal"]
+    model.script(tool_calls(*calls), tool_call("start_phase"), reply("Preview below."))
+    await coach.on_message("the rest as before")
+    recorded_ok(model, start)
+
+    preview = model.results(len(model.requests) - 2)[0].content
+    assert preview["base_maintenance_kcal"] == 2250
+    assert preview["surplus_kcal"] == 50
+    await coach.on_button(*_confirm(card(outbox)))
+    assert phases.active(coach)["setup"]["maintenance_estimate_kcal"] == 2250
+    assert phases.targets(coach)["maintenance_estimate_kcal"] == 2250
+
+
 # --- recording values ----------------------------------------------------------
 
 

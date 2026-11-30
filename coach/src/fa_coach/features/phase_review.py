@@ -202,8 +202,7 @@ def facts(coach: "Coach", phase: dict[str, Any], reason: str, end: Date) -> dict
                       "goal": setup.get("goal"), "end_date": setup.get("end_date")},
         "weight": _weight(coach, phase, start, end, p, week),
         "targets": _targets(coach, phase, start, end),
-        "maintenance_estimate": {"at_start_kcal": setup.get("maintenance_estimate_kcal"),
-                                 **weekly_facts.maintenance_base(coach, end, p)},
+        "maintenance_estimate": _maintenance(coach, setup, end, p),
         "lifts": lifts,
         "training": training,
         "measurements": _measurements(coach, phase, start, end, p),
@@ -211,6 +210,14 @@ def facts(coach: "Coach", phase: dict[str, Any], reason: str, end: Date) -> dict
         "params": {"phase_review_every_weeks": p["reviews"]["phase_review_every_weeks"],
                    "calibration": p["reviews"]["calibration"]},
     }
+
+
+def _maintenance(coach, setup: dict[str, Any], end: Date, p) -> dict[str, Any]:
+    """The setup's estimate at the start, the back-calculated base now, and
+    the back-calculation's inputs for the model to propose a number from."""
+    estimate = phases.maintenance_estimate(coach, end, p)
+    return {"at_start_kcal": setup.get("maintenance_estimate_kcal"),
+            **weekly_facts.maintenance_base(coach, end, p, estimate), "back_calculation": estimate}
 
 
 def _weight(coach, phase, start: Date, end: Date, p, week: int) -> dict[str, Any]:
