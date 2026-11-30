@@ -41,8 +41,11 @@ later decision can respect it.
    - "this is a heavy week" / "camp" → the note itself carries the tag `sport_load` and
      covers the heavy days; "not actually heavy" → `get_context_notes`, then
      `delete_context_note` for that note
-   - a goal change → note it and mention it at the next phase review; a phase change needs
-     the phase-start command
+   - taking back anything recorded (a reset, a pause, a skipped session, a note) → undo it
+     (coach-chat CC-UNDO)
+   - a cut's new goal or level, or a time goal → `record_setup_value` (coach-chat CC-SETUP);
+     another goal change → note it and mention it at the next phase review; a phase change
+     needs the phase-start command
 4. **CL-REPLY** – Confirm in one short line what was noted and its effect if any ("Noted:
    sick Mon–Wed; that week may not count for decisions"). No advice.
 

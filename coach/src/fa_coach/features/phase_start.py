@@ -216,8 +216,9 @@ def _fixed_fat(p: dict[str, Any]) -> float | None:
 
 @registry.tool(
     "record_setup_value",
-    "Store one phase setup value as soon as the user gives or confirms it (validated by code against the "
-    "phase-setup schema and the phase's params). Logistics keys: logistics.weekly_checkin ('sun 18:00'), "
+    "Store one phase setup value as soon as the user gives or accepts it, or asks you to choose it (then it's "
+    "your estimate: say so and why). Validated by code against the "
+    "phase-setup schema and the phase's params. Logistics keys: logistics.weekly_checkin ('sun 18:00'), "
     "logistics.evening_reminder_time ('20:30': also when the day's non-urgent messages go out, bundled), "
     "logistics.soft_floor_min_days. step_goal (default 10,000 steps: where step kcal are 0; it doesn't change "
     "the energy the user gets). block_weeks (default 5: weeks per training block, a block review after each). A cut only: cut_level (conservative / moderate / aggressive) or goal "
