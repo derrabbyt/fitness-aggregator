@@ -89,20 +89,22 @@ async def test_a_goal_weight_sets_the_deficit_it_needs_and_suggests_the_level(di
     assert not result.is_error, result.content
     plan = result.content["cut"]
     assert (plan["source"], plan["level"], plan["deficit_kcal"]) == ("goal", "aggressive", 980)
-    assert plan["goal"]["needed_rate_kg_per_week"] == -0.92 and plan["goal"]["capped"] is False
+    assert plan["goal"]["needed_rate_kg_per_week"] == -0.92 and plan["goal"]["above_max"] is False
     assert "experienced dieters" in plan["warning"]  # past moderate
     assert result.content["average_daily_target_kcal"] == 2536 - 980
     assert "Goal: 75 kg by 2026-12-21 needs -0.92 kg/week" in card(outbox).text
 
 
-async def test_a_goal_needing_more_than_the_cap_is_capped_with_a_warning(diet_history, model):
-    """80.5 -> 72 kg in 6 weeks needs ~1520 kcal a day: capped at 1000, which
-    takes 8.5 x 7500 / 1000 = 64 days (until 12 Jan)."""
-    result = await collect_cut(diet_history, model, goal={"weight_kg": 72, "date": "2026-12-21"})
+async def test_a_goal_needing_more_than_the_maximum_keeps_its_deficit_and_says_when_the_maximum_gets_there(
+        diet_history, model):
+    """80.5 -> 74 kg in 6 weeks needs ~1160 kcal a day, more than the cut's
+    1000: the user's call (advice, test_ranges_are_advice). At 1000 it takes
+    6.5 x 7500 / 1000 = 49 days (until 28 Dec)."""
+    result = await collect_cut(diet_history, model, goal={"weight_kg": 74, "date": "2026-12-21"})
 
     plan = result.content["cut"]
-    assert (plan["deficit_kcal"], plan["goal"]["needed_deficit_kcal"], plan["goal"]["capped"]) == (1000, 1520, True)
-    assert "capped at 1,000" in plan["warning"] and "2027-01-12" in plan["warning"]
+    assert (plan["deficit_kcal"], plan["goal"]["needed_deficit_kcal"], plan["goal"]["above_max"]) == (1160, 1160, True)
+    assert "maximum of 1,000" in plan["warning"] and "2026-12-28" in plan["warning"]
 
 
 async def test_a_body_fat_goal_keeps_the_lean_mass(diet_history, model):

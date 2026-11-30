@@ -6,7 +6,9 @@ import { Card } from '../../ui/card';
 import { dayLabel, fmt, signed } from '../../ui/format';
 import { State } from '../../ui/state';
 import { EditRow, EditState } from './edit-row';
-import { PhaseTargetsView, PhaseValue, PhaseValueResult, RevertResult } from './setup.types';
+import { CutGoal, PhaseTargetsView, PhaseValue, PhaseValueResult, RevertResult } from './setup.types';
+
+type GoalKind = 'weight_kg' | 'body_fat_pct' | 'none';
 
 /**
  * Setup › Phase & targets: the active phase, the targets in force today, the
@@ -77,7 +79,6 @@ import { PhaseTargetsView, PhaseValue, PhaseValueResult, RevertResult } from './
               }
               @for (x of v.values.items; track x.key) {
                 <app-edit-row [label]="x.label" [value]="x.text" [editable]="x.editable"
-                              [hint]="x.kind === 'text' ? 'Change it in Telegram' : ''"
                               editLabel="Change" [saveLabel]="x.moves_targets ? 'Propose' : 'Save'"
                               [editing]="edit.open() === x.key" [busy]="edit.busy() === x.key"
                               [error]="edit.errorFor(x.key)" [notice]="edit.noticeFor(x.key)"
@@ -104,6 +105,20 @@ import { PhaseTargetsView, PhaseValue, PhaseValueResult, RevertResult } from './
                       <input type="date" [attr.aria-label]="x.label" [value]="draft()" (input)="draft.set(value($event))" />
                       <span class="unit">empty: none</span>
                     }
+                    @case ('goal') {
+                      <select aria-label="Goal kind" (change)="goalKind.set(goalKindOf($event))">
+                        <option value="weight_kg" [selected]="goalKind() === 'weight_kg'">Weight</option>
+                        <option value="body_fat_pct" [selected]="goalKind() === 'body_fat_pct'">Body fat</option>
+                        <option value="none" [selected]="goalKind() === 'none'">No goal</option>
+                      </select>
+                      @if (goalKind() !== 'none') {
+                        <input type="number" inputmode="decimal" step="0.1" min="0"
+                               [attr.aria-label]="goalKind() === 'weight_kg' ? 'Goal weight' : 'Goal body fat'"
+                               [value]="draft()" (input)="draft.set(value($event))" />
+                        <span class="unit">{{ goalKind() === 'weight_kg' ? 'kg' : '%' }} by</span>
+                        <input type="date" aria-label="Goal date" [value]="goalDate()" (input)="goalDate.set(value($event))" />
+                      }
+                    }
                   }
                 </app-edit-row>
               }
@@ -116,7 +131,7 @@ import { PhaseTargetsView, PhaseValue, PhaseValueResult, RevertResult } from './
                           [error]="edit.errorFor('step')" [notice]="edit.noticeFor('step')"
                           [undo]="v.step_goal.undo" (undone)="undo('step_goal', 'step')"
                           (edit)="startStep(v.step_goal.value)" (cancel)="edit.cancel()" (save)="saveStep()">
-              <input type="number" inputmode="numeric" step="500" [min]="v.step_goal.min" [max]="v.step_goal.max"
+              <input type="number" inputmode="numeric" step="500" [attr.min]="v.step_goal.min" [attr.max]="v.step_goal.max ?? null"
                      aria-label="Step goal" [value]="draft()" (input)="draft.set(value($event))" />
               <span class="unit">steps · default {{ fmt(v.step_goal.default) }}</span>
             </app-edit-row>
@@ -139,6 +154,8 @@ export class PhaseTargetsPage {
   protected readonly view = viewResource<PhaseTargetsView>('setup/phase-targets');
   protected readonly edit = new EditState();
   protected readonly draft = signal('');
+  protected readonly goalKind = signal<GoalKind>('weight_kg');
+  protected readonly goalDate = signal('');
   protected readonly fmt = fmt;
   protected readonly signed = signed;
   protected readonly day = (d: string) => dayLabel(d);
@@ -160,15 +177,35 @@ export class PhaseTargetsPage {
     return s.charAt(0).toUpperCase() + s.slice(1);
   }
 
+  protected goalKindOf(e: Event): GoalKind {
+    return this.value(e) as GoalKind;
+  }
+
   protected startValue(x: PhaseValue): void {
-    this.draft.set(x.value == null || typeof x.value === 'object' ? '' : String(x.value));
+    if (x.kind === 'goal') {
+      const g = x.value as CutGoal | null;
+      this.goalKind.set(g == null ? 'weight_kg' : g.body_fat_pct != null ? 'body_fat_pct' : 'weight_kg');
+      this.draft.set(g == null ? '' : String(g.body_fat_pct ?? g.weight_kg ?? ''));
+      this.goalDate.set(g?.date ?? '');
+    } else {
+      this.draft.set(x.value == null || typeof x.value === 'object' ? '' : String(x.value));
+    }
     this.edit.start(x.key);
+  }
+
+  /** A cut's goal as chat records it: a weight or a body fat (the latest estimate is the current one) by a date. */
+  private goal(): CutGoal | null {
+    const kind = this.goalKind();
+    if (kind === 'none') return null;
+    const raw = this.draft().trim();
+    return { [kind]: raw === '' ? null : Number(raw), date: this.goalDate() } as unknown as CutGoal;
   }
 
   /** As chat records it: a value that moves targets goes to Telegram as a card, the rest apply from today. */
   protected saveValue(x: PhaseValue): void {
     const raw = this.draft().trim();
-    const value = x.kind === 'boolean' ? raw === 'true'
+    const value = x.kind === 'goal' ? this.goal()
+      : x.kind === 'boolean' ? raw === 'true'
       : x.kind === 'number' ? (raw === '' ? null : Number(raw))
       : raw === '' ? null : raw;
     const request = this.api.command<PhaseValueResult>('setup/phase-value', { key: x.key, value });

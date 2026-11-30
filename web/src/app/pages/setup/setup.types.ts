@@ -42,12 +42,20 @@ export interface PhaseValues {
   pending: { id: string; change: string; created_at: string }[];
 }
 
+/** A cut's goal (phase_setup.schema.json): body fat without the current one takes the latest estimate. */
+export interface CutGoal {
+  weight_kg?: number;
+  body_fat_pct?: number;
+  current_body_fat_pct?: number;
+  date: string;
+}
+
 export interface PhaseValue {
   key: string;
   label: string;
-  /** text: shown only (a cut's goal is changed in chat). */
-  kind: 'number' | 'boolean' | 'choice' | 'date' | 'text';
-  value: number | boolean | string | null | Record<string, unknown>;
+  /** goal: a cut's goal, a weight or a body fat by a date (`CutGoal`), or null. */
+  kind: 'number' | 'boolean' | 'choice' | 'date' | 'goal';
+  value: number | boolean | string | null | CutGoal;
   text: string;
   unit: string;
   min?: number;
@@ -77,6 +85,8 @@ export interface Outcome {
   status: 'applied' | 'sent' | 'waiting';
   message: string;
   proposal_id?: string;
+  /** The ranges the value misses: the user's call, said in `message` too. */
+  advice?: string[];
 }
 
 /** POST setup/phase-value */
@@ -128,8 +138,9 @@ export interface ActivityResult {
   section: ActivityView;
 }
 
+/** A value's hard limits (a sensible range is the coach's advice in the answer, never a limit). */
 export interface Range {
   min: number;
-  max: number;
+  max?: number;
   min_exclusive?: boolean;
 }

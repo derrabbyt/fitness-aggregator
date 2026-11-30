@@ -11,5 +11,5 @@
     "at_step_goal": { "rest": 2334, "lifting": 2634, "wrestling": 2934 },
     "today": { "kcal": 2300, "protein_g": 161, "carbs_g": 251, "fat_g": 72 }
   },
-  "step_goal": { "value": 10000, "default": 10000, "min": 1000, "max": 40000, "editable": true, "undo": null }
+  "step_goal": { "value": 10000, "default": 10000, "min": 0, "editable": true, "undo": null }
 }

@@ -1,39 +1,42 @@
-"""Undo a setup change (coach-control ticket 03): `revert_setup_value` takes
-the active phase's latest change of one setup value back to the value before.
+"""Undo a setup change (coach-control ticket 03, review fixes):
+`revert_setup_value` takes the active phase's latest change of one setup
+value back to the value before, from today. Days the change covered keep it.
 
+- The value before is the previous `setup_changes` row of the key, or, when
+  the phase had none (an optional value first set mid-phase), the phase's
+  default (`default_of`: the params', or none).
 - A change applied directly (`record_setup_value` during the phase: source
-  `setup_value`, no ref) is deleted from `setup_changes`, and `phases.setup`
-  gets the value before (the key is removed if the phase had none). Days
-  since the change read the value before again (`phases.params_on`). These
-  values don't move targets, so no tap is needed.
+  `setup_value`, no ref) moves no targets, so it goes back without a tap:
+  made today, its row is simply removed; made earlier, the value before is
+  recorded from today (a new row; the earlier row keeps covering its days).
 - A change that came with new targets (an approved calibration or setup
-  change proposal: another source or a ref) is not deleted: going back moves
-  targets too, so the value before is recorded again through
-  `record_setup_value`, which handles a target-moving value the way it does
-  any other change.
+  change proposal: another source or a ref) goes back like any other change
+  of those values: through `setup_change.change_values`, so a card and the
+  user's tap. Every value that change recorded goes back together (a cut's
+  goal and the level it cleared; the deficit is recomputed).
 - A value still as set at phase start has nothing to revert.
 
-Web: `setup/revert {key}` runs the same tool.
+Web: `setup/revert {key}` runs the same tool; `undo_of` says what it would do.
 """
 
 import datetime
-import json
 from typing import Any
 
 from .. import phases, setup_targets, views
 from ..ask import ToolError
 from ..registry import registry
-from . import phase_start, web_setup
+from . import phase_start, setup_change, web_setup
 
-MISSING = object()
+UNSET = phases.UNSET
 
 
 @registry.tool(
     "revert_setup_value",
     "Undo the latest change of one setup value of the active phase when the user says so (\"keep the old reminder "
-    "time\"): back to the value it had before. A change made by record_setup_value is simply removed (no tap); one "
-    "that came with new targets is recorded back like a new change. Returns `reverted` (the value undone) and "
-    "`back_to`. Refused when the value is still as set at phase start.",
+    "time\"): back to the value it had before (the phase's default when it had none), from today; days the change "
+    "covered keep it. A change made by record_setup_value is undone directly (no tap); one that came with new "
+    "targets goes back through a card like a new change. Returns `reverted` (the value undone) and `back_to`. "
+    "Refused when the value is still as set at phase start.",
     {
         "type": "object",
         "properties": {"key": {"enum": list(phase_start.KEYS)}},
@@ -52,18 +55,24 @@ async def revert_setup_value(coach, args: dict[str, Any], now: datetime.datetime
     if found is None:
         raise ToolError(f"{key} has no change to revert: it is as set at phase start")
     last, previous = found
-    reverted = json.loads(last["value"])
+    back_to = _back_to(coach, phase, key, previous)
     if _needs_tap(last):
-        if previous is MISSING:
-            raise ToolError(f"{key} had no value before this change")
-        result = await phase_start.record_setup_value(coach, {"key": key, "value": previous}, now)
-        return {**result, "reverted": reverted, "back_to": previous}
+        values = {k: _back_to(coach, phase, k, _previous(coach, phase, k, last))
+                  for k in phases.changed_together(coach, phase["id"], last["source"], last["ref"])
+                  if k != "deficit_kcal"}  # code derives it again from the level or goal
+        result = await setup_change.change_values(coach, phase, {key: back_to, **values}, now, why="Undo")
+        return {**result, "reverted": last["value"], "back_to": back_to}
+    today = now.date()
     with coach.db.transaction():
-        coach.db.execute("DELETE FROM setup_changes WHERE id = ?", (last["id"],))
-        coach.db.execute("UPDATE phases SET setup = ? WHERE id = ?",
-                         (json.dumps(_with(phase["setup"], key, previous)), phase["id"]))
-    return {"key": key, "reverted": reverted, "back_to": None if previous is MISSING else previous,
-            "phase_id": phase["phase_id"]}
+        if last["valid_from"] == today.isoformat():  # made today: simply removed
+            phases.delete_setup_change(coach, last["id"])
+            phases.store_setup(coach, phase["id"], phases.with_setup_values(phase["setup"], {key: previous}))
+        else:  # from today; the days the change covered keep it
+            phases.record_setup_change(coach, phase["id"], {key: back_to}, valid_from=today,
+                                       source=phases.SETUP_VALUE_SOURCE, now=now)
+            phases.store_setup(coach, phase["id"], phases.with_setup_values(phase["setup"], {key: back_to}))
+    return {"key": key, "reverted": last["value"], "back_to": back_to, "phase_id": phase["phase_id"],
+            "applies_from": today.isoformat()}
 
 
 def undo_of(coach, key: str, phase: dict[str, Any] | None = None) -> dict[str, Any] | None:
@@ -79,15 +88,12 @@ def undo_of(coach, key: str, phase: dict[str, Any] | None = None) -> dict[str, A
     if found is None:
         return None
     last, previous = found
-    needs_tap = _needs_tap(last)
-    if previous is not MISSING:
-        back_to, text = previous, setup_targets.value_text(key, previous)
-    elif needs_tap:
-        return None
+    back_to = _back_to(coach, phase, key, previous)
+    if previous is not UNSET:
+        text = setup_targets.value_text(key, back_to)
     else:
-        back_to = default_of(coach, phase["phase_id"], key)
         text = f"{setup_targets.value_text(key, back_to)} (default)" if back_to is not None else "not set"
-    return {"valid_from": last["valid_from"], "back_to": back_to, "back_to_text": text, "needs_tap": needs_tap}
+    return {"valid_from": last["valid_from"], "back_to": back_to, "back_to_text": text, "needs_tap": _needs_tap(last)}
 
 
 # where a setup value's default lives in the phase's params (when the setup leaves the value out)
@@ -112,32 +118,31 @@ def default_of(coach, phase_id: str, key: str) -> Any:
     return value
 
 
-def _latest(coach, phase: dict[str, Any], key: str) -> tuple[Any, Any] | None:
+def _latest(coach, phase: dict[str, Any], key: str) -> tuple[dict[str, Any], Any] | None:
     """The latest change of `key` since the phase start and the value before
-    it (MISSING when the key had none); None while the value is as set at
+    it (UNSET when the key had none); None while the value is as set at
     the start."""
-    rows = coach.db.all("SELECT id, value, valid_from, source, ref FROM setup_changes"
-                        " WHERE phase_row_id = ? AND key = ? ORDER BY valid_from, id", (phase["id"], key))
+    rows = phases.setup_history(coach, phase["id"], key)
     if not rows or rows[-1]["source"] == phases.PHASE_START_SOURCE:
         return None
-    return rows[-1], (json.loads(rows[-2]["value"]) if len(rows) > 1 else MISSING)
+    return rows[-1], (rows[-2]["value"] if len(rows) > 1 else UNSET)
 
 
-def _needs_tap(row) -> bool:
+def _previous(coach, phase: dict[str, Any], key: str, change: dict[str, Any]) -> Any:
+    """`key`'s value before `change` (a row of the same change, or UNSET)."""
+    rows = [r for r in phases.setup_history(coach, phase["id"], key)
+            if (r["valid_from"], r["id"]) < (change["valid_from"], change["id"])
+            and not (r["source"] == change["source"] and r["ref"] == change["ref"])]
+    return rows[-1]["value"] if rows else UNSET
+
+
+def _back_to(coach, phase: dict[str, Any], key: str, previous: Any) -> Any:
+    return default_of(coach, phase["phase_id"], key) if previous is UNSET else previous
+
+
+def _needs_tap(row: dict[str, Any]) -> bool:
     """A change that came with new targets (an approved card) goes back through a card too."""
     return row["source"] != phases.SETUP_VALUE_SOURCE or row["ref"] is not None
-
-
-def _with(setup: dict[str, Any], key: str, value: Any) -> dict[str, Any]:
-    """`setup` with `key` set to `value`, or removed for MISSING."""
-    out = json.loads(json.dumps(setup))
-    group, field = (out.setdefault("logistics", {}), key.split(".", 1)[1]) if key.startswith("logistics.") \
-        else (out, key)
-    if value is MISSING:
-        group.pop(field, None)
-    else:
-        group[field] = value
-    return out
 
 
 @registry.web_command("setup/revert")

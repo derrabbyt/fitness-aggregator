@@ -410,7 +410,7 @@ async def test_calibration_values_out_of_range_are_advice_on_a_request(phase, ap
 
     assert result["status"] == "open"
     assert [a["violation"] for a in result["advice"]] == ["out_of_range"]
-    assert "run_kcal_discount = 1.5 is outside 0–1" in result["advice"][0]["text"]
+    assert "Run kcal discount 1.5 is outside the sensible range (above 0 and at most 1)" in result["advice"][0]["text"]
     assert "The coach advises against it" in [m for m in outbox.sent if m.buttons][-1].text
 
 

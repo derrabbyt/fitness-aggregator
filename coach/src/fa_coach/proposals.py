@@ -9,10 +9,11 @@ proposal, and applies it only after the user's tap. The model only asks.
 - The user's own proposals (`USER_SOURCES`: user_request, user_counter) are
   advisory (coach-control spec): the guardrails they break are stored the
   same way but don't block them; they stay `open` and the proposal's
-  `advice` lists them (the card: "The coach advises against"). Only `HARD`
-  violations block them: arithmetic (carbs >= 0 on the rest day, so a target
-  above 0; `macro_room`) and values that aren't values (unknown keys, a
-  negative calibration value). A proposal without room for carbs comes back
+  `advice` lists them (the card: "The coach advises against"). Only the
+  `BLOCKS_USER_REQUESTS` violations block them: arithmetic (carbs >= 0 on
+  the rest day, so a target above 0; `macro_room`) and values that aren't
+  values (unknown keys, a negative calibration value). Sensible ranges
+  (`setup_advice`, out_of_range) are advice like the rest. A proposal without room for carbs comes back
   with `options` (what would fit; not stored). The coach's own proposals
   (weekly_decision, phase_review) block on every violation.
 - `approve(coach, id, now)`: one atomic claim; the change applies exactly
@@ -28,7 +29,7 @@ proposal, and applies it only after the user's tap. The model only asks.
   keys is a `calibration_change`). Advice: the value ranges (out_of_range)
   and the calorie rules for the change of the average daily target, as for
   a calorie change of that size; only no room for carbs blocks it, with
-  `options`. Approval applies it through `setup_targets.apply`. See `_TYPE`
+  `options`. Approval applies it through `setup_targets.apply`. See `STORED_TYPE`
   for how it is stored.
 - `reject(coach, id, now)`, `add_reason(coach, id, reason)`.
 - `get`, `listing`, `open_proposals`, `last_rejected`: proposal.schema.json dicts.
@@ -54,9 +55,11 @@ Guardrails (coach-skills/schemas/TOOLS.md):
    and fewer than decisions.rejected_return_weeks usable weeks since then
    still pointing that way.
 5. week_unusable / adherence_gate: the week the proposal is based on.
-6. out_of_range: calibration values outside phase_setup's ranges.
-   invalid_values (HARD): keys that aren't calibration values, negative
-   values, or no room for carbs on the rest-day target (`macro_room`).
+6. out_of_range: values outside their sensible ranges (`setup_advice`: the
+   phase_setup schema's `advised`, the phase's fat and week-1 increase, a
+   cut's maximum deficit). invalid_values (BLOCKS_USER_REQUESTS): keys that
+   aren't calibration values, negative values, or no room for carbs on the
+   rest-day target (`macro_room`).
 7. size_or_direction_mismatch (weekly_decision only): the direction the
    scenario calls for and the step size the trend calls for
    (`_size_or_direction`).
@@ -68,7 +71,7 @@ import json
 import secrets
 from typing import TYPE_CHECKING, Any
 
-from . import macro_room, mfp_goal, phases, setup_targets, weekly_facts
+from . import macro_room, mfp_goal, phases, setup_advice, setup_targets, weekly_facts
 
 if TYPE_CHECKING:
     from .core import Coach
@@ -84,14 +87,14 @@ SCENARIO_DIRECTION = {"reverse_bulk": {"C": "increase", "E": "decrease"},
 STEP_TOLERANCE_KCAL = 25
 CALIBRATION_KEYS = phases.CALIBRATION_KEYS
 DECIDED = ("approved", "rejected", "superseded")
-# The user's own proposals: guardrails are advice, only HARD violations block.
+# The user's own proposals: guardrails are advice, only BLOCKS_USER_REQUESTS violations block.
 USER_SOURCES = ("user_request", "user_counter")
-HARD = ("invalid_values",)
+BLOCKS_USER_REQUESTS = ("invalid_values",)
 # The table's CHECK allows only calorie_change and calibration_change (no
 # migration for ticket 02), so a setup change is stored as calibration_change;
 # it is reported as setup_change when new_values has a non-calibration key
 # (`_proposal`).
-_TYPE = {"setup_change": "calibration_change"}
+STORED_TYPE = {"setup_change": "calibration_change"}
 
 
 class ProposalError(ValueError):
@@ -133,7 +136,8 @@ def propose(coach: "Coach", spec: dict[str, Any], now: datetime.datetime) -> dic
     room = None if "invalid_values" in violations else _no_room(coach, phase, spec, now.date())
     if room is not None:
         violations, details = ["invalid_values", *violations], [room["detail"], *details]
-    blocking = [v for v in violations if v in HARD] if spec["source"] in USER_SOURCES else violations
+    user = spec["source"] in USER_SOURCES
+    blocking = [v for v in violations if v in BLOCKS_USER_REQUESTS] if user else violations
     proposal_id = f"p_{secrets.token_hex(4)}"
     status = "blocked_by_guardrail" if blocking else "open"
     with coach.db.transaction():
@@ -141,7 +145,8 @@ def propose(coach: "Coach", spec: dict[str, Any], now: datetime.datetime) -> dic
             "INSERT INTO proposals (id, phase_row_id, type, source, status, based_on_week, reason, delta_kcal,"
             " is_phase_first_change, new_values, counter_of, returning_rejected_proposal_id, agent_disagrees,"
             " violations, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (proposal_id, phase["id"], _TYPE.get(kind, kind), spec["source"], status, based_on, spec["reason"],
+            (proposal_id, phase["id"], STORED_TYPE.get(kind, kind), spec["source"], status, based_on,
+             spec["reason"],
              round(delta) if kind == "calorie_change" else None, int(bool(spec.get("is_phase_first_change"))),
              json.dumps(values) if kind != "calorie_change" else None, spec.get("counter_of"),
              spec.get("returning_rejected_proposal_id"), spec.get("agent_disagrees"), json.dumps(violations),
@@ -170,7 +175,7 @@ def _no_room(coach, phase, spec, today: Date) -> dict[str, Any] | None:
         options = macro_room.change_options(p, weight, rest, round(spec["delta_kcal"]))
     elif spec["type"] == "setup_change":
         new = setup_targets.compute(coach, phase, current,
-                                    setup_targets.with_values(phase["setup"], spec["new_values"]), today)
+                                    phases.with_setup_values(phase["setup"], spec["new_values"]), today)
         p, weight, t = new["params"], new["weight"], new["targets"]
         after = t["base_maintenance_kcal"] + t["surplus_kcal"]
         # the rest day without the cut's deficit: what start_options measures a smaller deficit against
@@ -209,11 +214,11 @@ def _guardrails(coach, phase, spec, based_on: str | None, original, now) -> tupl
     p = phases.params(coach)
     found: list[tuple[str, str, Date | None]] = []
     if spec["type"] == "calibration_change":
-        bad, outside = _invalid_values(coach, spec["new_values"])
+        bad, outside = _invalid_values(coach, phase, spec["new_values"])
         if bad:
             found.append(("invalid_values", "; ".join(bad) + ".", None))
         if outside:
-            found.append(("out_of_range", "; ".join(outside) + ". Values inside those ranges could pass.", None))
+            found.append(("out_of_range", "; ".join(outside) + ".", None))
         return _pack(found)
     if spec["type"] == "setup_change":
         return _setup_change_guardrails(coach, phase, spec, based_on, now)
@@ -274,26 +279,21 @@ def _guardrails(coach, phase, spec, based_on: str | None, original, now) -> tupl
 
 def _setup_change_guardrails(coach, phase, spec, based_on, now) -> tuple[list[str], list[dict[str, Any]]]:
     """A setup change: the calibration checks for its calibration values,
-    the phase's ranges for fat and the week-1 increase (out_of_range), and
-    the calorie rules for how far it moves the average daily target."""
-    values, p = spec["new_values"], phases.params(coach)
+    every value's sensible range (`setup_advice`: the schema's, the phase's
+    fat and week-1 increase, a cut's maximum deficit; out_of_range), and the
+    calorie rules for how far it moves the average daily target."""
+    values = spec["new_values"]
     found = []
-    bad, outside = _invalid_values(coach, {k: v for k, v in values.items() if k in CALIBRATION_KEYS})
+    bad, _ = _invalid_values(coach, phase, {k: v for k, v in values.items() if k in CALIBRATION_KEYS})
     if bad:
         found.append(("invalid_values", "; ".join(bad) + ".", None))
-    fat = values.get("fat_g_per_kg_start")
-    low, high = p["macros"]["fat_g_per_kg_min"], p["macros"]["fat_g_per_kg_max"]
-    if fat is not None and (fat < low or (high is not None and fat > high)):
-        outside.append(f"fat_g_per_kg_start = {fat} is outside this phase's {low}–{high} g/kg")
-    increase, bounds = values.get("week1_increase_kcal"), p["start"].get("week1_increase_kcal")
-    if increase is not None and bounds and not bounds[0] <= increase <= bounds[1]:
-        outside.append(f"week1_increase_kcal = {increase} is outside {bounds[0]}–{bounds[1]} kcal")
+    outside = setup_advice.texts(setup_advice.advice(coach.skills, phase["phase_id"], values))
     if outside:
         found.append(("out_of_range", "; ".join(outside) + ".", None))
     violations, details = _pack(found)
     current = phases.targets(coach, now.date())
     if current is not None:
-        new = setup_targets.compute(coach, phase, current, setup_targets.with_values(phase["setup"], values),
+        new = setup_targets.compute(coach, phase, current, phases.with_setup_values(phase["setup"], values),
                                     now.date())["targets"]
         delta = round(new["avg_daily_target_kcal"] - current["avg_daily_target_kcal"])
         if delta:
@@ -362,24 +362,18 @@ def _verdicts(coach, phase, based_on: str | None) -> list[dict[str, Any]]:
     return weekly_facts.previous_verdicts(coach, before, phase["id"])
 
 
-def _invalid_values(coach, values: dict[str, Any]) -> tuple[list[str], list[str]]:
+def _invalid_values(coach, phase, values: dict[str, Any]) -> tuple[list[str], list[str]]:
     """(values that can't apply at all: unknown keys, not a number, below 0;
-    values outside phase_setup's ranges)."""
-    ranges = coach.skills.schema("phase_setup")["properties"]
-    bad, outside = [], []
+    values outside their sensible ranges, `setup_advice`)."""
+    bad, fine = [], {}
     for key, value in values.items():
         if key not in CALIBRATION_KEYS:
             bad.append(f"{key} isn't a calibration value ({', '.join(CALIBRATION_KEYS)})")
-            continue
-        if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
+        elif not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
             bad.append(f"{key} = {value} can't be counted: it must be a number of 0 or more")
-            continue
-        errors = coach.skills.errors({key: value}, "phase_setup")
-        if any(e.startswith(f"{key}:") for e in errors):
-            rule = ranges[key]
-            low = rule.get("exclusiveMinimum", rule.get("minimum"))
-            outside.append(f"{key} = {value} is outside {low}–{rule.get('maximum')}")
-    return bad, outside
+        else:
+            fine[key] = value
+    return bad, setup_advice.texts(setup_advice.advice(coach.skills, phase["phase_id"], fine))
 
 
 # --- check-in dates ----------------------------------------------------------------------
@@ -506,17 +500,10 @@ def _calibrated(coach, phase, new_values: dict[str, Any], current, today: Date) 
     the last ACTIVITY_DAYS days, and with maintenance including activity base
     maintenance moves the other way (the average stays). The MFP goal (base +
     surplus) moves with the base."""
-    from .features import training_plan  # features import this module
-
     setup = {**phase["setup"], **new_values}
     old_p = phases.params_for(coach.skills, phase["phase_id"], phase["setup"])
     new_p = phases.params_for(coach.skills, phase["phase_id"], setup)
-    window = [today - n * DAY for n in range(1, phases.ACTIVITY_DAYS + 1)]
-
-    def avg_activity(p) -> float:
-        return sum(training_plan.counted_activity_on(coach, d, p["activity"])["kcal"] for d in window) / len(window)
-
-    shift = avg_activity(new_p) - avg_activity(old_p)
+    shift = phases.calibration_shift(coach, old_p["activity"], new_p["activity"], today)
     base = current["base_maintenance_kcal"] - (shift if setup.get("maintenance_includes_activity", True) else 0)
     activity = current["avg_activity_kcal"] + shift
     goal = phases.mfp_goal_for(new_p, base, current["surplus_kcal"], phases.macro_reference_weight(coach, phase, today))
@@ -532,7 +519,7 @@ def mfp_goal_after(coach: "Coach", proposal: dict[str, Any], today: Date) -> int
     if proposal["type"] == "calorie_change":
         return round(current["base_maintenance_kcal"] + current["surplus_kcal"] + proposal["delta_kcal"])
     if proposal["type"] == "setup_change":
-        setup = setup_targets.with_values(phase["setup"], proposal["new_values"])
+        setup = phases.with_setup_values(phase["setup"], proposal["new_values"])
         return setup_targets.compute(coach, phase, current, setup, today)["targets"]["mfp_goal"]["kcal"]
     return _calibrated(coach, phase, proposal["new_values"], current, today)["mfp_goal"]["kcal"]
 
@@ -543,7 +530,7 @@ def _apply_calibration(coach, phase, proposal, current, today: Date, now) -> dic
     The MFP goal is set when its kcal moved."""
     before = {k: phase["setup"].get(k) for k in proposal["new_values"]}
     new = _calibrated(coach, phase, proposal["new_values"], current, today)
-    coach.db.execute("UPDATE phases SET setup = ? WHERE id = ?", (json.dumps(new["setup"]), phase["id"]))
+    phases.store_setup(coach, phase["id"], new["setup"])
     phases.record_setup_change(coach, phase["id"], proposal["new_values"], valid_from=today,
                                source=phases.CALIBRATION_SOURCE, now=now, ref=proposal["id"])
     average = new["avg_daily_target_kcal"]
@@ -575,6 +562,14 @@ def reject(coach: "Coach", proposal_id: str, now: datetime.datetime) -> bool:
     if claimed:
         close_cards(coach, proposal_id, "❌ Rejected. Nothing changes.")
     return claimed
+
+
+def supersede(coach: "Coach", proposal_id: str, now: datetime.datetime) -> bool:
+    """Mark an open proposal superseded (a newer one replaces it); False if it
+    wasn't open. The caller edits its cards (`close_cards`)."""
+    return coach.db.execute(
+        "UPDATE proposals SET status = 'superseded', decided_at = ? WHERE id = ? AND status = 'open'",
+        (now.isoformat(timespec="seconds"), proposal_id)).rowcount == 1
 
 
 def add_reason(coach: "Coach", proposal_id: str, reason: str) -> dict[str, Any] | None:
@@ -711,7 +706,7 @@ def _proposal(row) -> dict[str, Any]:
     values = json.loads(row["new_values"]) if row["new_values"] else None
     kind = row["type"]
     if kind == "calibration_change" and values and any(k not in CALIBRATION_KEYS for k in values):
-        kind = "setup_change"  # stored as calibration_change (`_TYPE`)
+        kind = "setup_change"  # stored as calibration_change (`STORED_TYPE`)
     return {
         "id": row["id"],
         "type": kind,
@@ -730,5 +725,6 @@ def _proposal(row) -> dict[str, Any]:
         "user_reason": row["user_reason"],
         "guardrail": {"passed": not violations, "violations": violations, "details": details},
         # the rules a user's own proposal breaks without being blocked: the coach's advice on its card
-        "advice": [d for d in details if d["violation"] not in HARD] if row["source"] in USER_SOURCES else [],
+        "advice": ([d for d in details if d["violation"] not in BLOCKS_USER_REQUESTS]
+                   if row["source"] in USER_SOURCES else []),
     }

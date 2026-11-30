@@ -75,20 +75,29 @@ def outcome(result: dict[str, Any], applied: str) -> dict[str, Any]:
     one), message, proposal_id?}. No room for carbs is refused (400) with
     the options, as chat offers them."""
     p = result.get("proposal")
-    if p is not None:
-        status, message = ("waiting", WAITING) if p.get("referenced") else ("sent", SENT)
-        return {"status": status, "message": message, "proposal_id": p["id"]}
     if result.get("applied") is False:
         raise views.WebError(400, " ".join([result["problem"], *(o["text"] for o in result.get("options", []))]))
-    return {"status": "applied", "message": applied}
+    if p is not None:
+        status, message = ("waiting", WAITING) if p.get("referenced") else ("sent", SENT)
+        out = {"status": status, "message": message, "proposal_id": p["id"]}
+        advice = [a["text"].rstrip(".") for a in p.get("advice", [])]
+    else:
+        out = {"status": "applied", "message": applied}
+        advice = [a["text"] for a in result.get("advice", [])]
+    if advice:  # the user's call: said, never refused
+        out.update(advice=advice, message=f"{out['message']} The coach advises against it: {'; '.join(advice)}.")
+    return out
 
 
 def setup_range(coach, key: str) -> dict[str, Any]:
-    """{min, max} of a phase-setup value from phase_setup.schema.json (an
-    exclusive minimum as `min_exclusive`)."""
+    """{min, max?} of a phase-setup value from phase_setup.schema.json: its
+    hard limits only (an exclusive minimum as `min_exclusive`). A sensible
+    range (`advised`) is advice in the answer, never a limit."""
     props = coach.skills.schema("phase_setup")["properties"]
     rule = props["logistics"]["properties"][key.split(".", 1)[1]] if key.startswith("logistics.") else props[key]
-    out: dict[str, Any] = {"min": rule.get("minimum", rule.get("exclusiveMinimum")), "max": rule.get("maximum")}
+    out: dict[str, Any] = {"min": rule.get("minimum", rule.get("exclusiveMinimum"))}
+    if "maximum" in rule:
+        out["max"] = rule["maximum"]
     if "exclusiveMinimum" in rule:
         out["min_exclusive"] = True
     return out

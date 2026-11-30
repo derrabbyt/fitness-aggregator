@@ -63,7 +63,7 @@ async def test_phase_and_targets_show_the_phase_and_the_targets_in_force(phase):
     assert (t["surplus_kcal"], t["avg_daily_target_kcal"], t["mfp_goal_kcal"]) == (-236, 2300, 2300)
     assert t["at_step_goal"] == {"rest": 2334, "lifting": 2634, "wrestling": 2934}  # 2334.5 + 300 / 600
     assert t["today"] == {"kcal": 2300, "protein_g": 161, "carbs_g": 251, "fat_g": 72}  # 9,000 steps today
-    assert pt["step_goal"] == {"value": 10000, "default": 10000, "min": 1000, "max": 40000, "editable": True,
+    assert pt["step_goal"] == {"value": 10000, "default": 10000, "min": 0, "editable": True,
                                "undo": None}
 
 
@@ -82,7 +82,7 @@ async def test_changing_the_step_goal_moves_only_where_zero_is(phase, api, outbo
 
 
 @pytest.mark.parametrize("body, reason", [
-    ({"step_goal": 500}, "step_goal: 500 is less than the minimum of 1000"),
+    ({"step_goal": -500}, "step_goal: -500 is less than the minimum of 0"),
     ({"step_goal": 9500.5}, "step_goal: 9500.5 is not of type 'integer'"),
     ({}, "step_goal is missing."),
 ])
@@ -181,9 +181,9 @@ async def test_activity_values_show_the_calibration_values_and_their_ranges(phas
     a = view(phase, "setup/activity")
 
     assert a["values"] == {
-        "run_kcal_discount": {"value": 0.75, "min": 0, "max": 1, "min_exclusive": True},
-        "wrestling_kcal_per_session": {"value": 600, "min": 0, "max": 3000},
-        "lifting_kcal_per_session": {"value": 300, "min": 0, "max": 2000},
+        "run_kcal_discount": {"value": 0.75, "min": 0},  # hard limits only: ranges are advice
+        "wrestling_kcal_per_session": {"value": 600, "min": 0},
+        "lifting_kcal_per_session": {"value": 300, "min": 0},
     }
     assert (a["editable"], a["pending"]) == (True, [])
 
@@ -227,7 +227,7 @@ async def test_the_same_change_again_points_to_the_open_proposal(phase, outbox):
 
 @pytest.mark.parametrize("values, reason", [
     ({"lifting_kcal_per_session": -10}, "lifting_kcal_per_session: -10 is less than the minimum of 0"),
-    ({"run_kcal_discount": 1.5}, "run_kcal_discount: 1.5 is greater than the maximum of 1"),
+    ({"run_kcal_discount": -0.5}, "run_kcal_discount: -0.5 is less than the minimum of 0"),
     ({"soft_step_floor": 8000},
      "soft_step_floor isn't a calibration value (run_kcal_discount, wrestling_kcal_per_session, "
      "lifting_kcal_per_session)."),

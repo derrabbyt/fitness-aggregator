@@ -51,7 +51,7 @@
     },
     "step_goal": {
       "type": "object",
-      "required": ["value", "default", "min", "max", "editable"],
+      "required": ["value", "default", "min", "editable"],
       "additionalProperties": false,
       "properties": {
         "value": { "type": "integer" },

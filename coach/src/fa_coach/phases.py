@@ -218,6 +218,51 @@ def record_setup_change(coach: "Coach", phase_row_id: str, values: dict[str, Any
             (phase_row_id, key, json.dumps(value), valid_from.isoformat(), source, ref, at))
 
 
+def setup_history(coach: "Coach", phase_row_id: str, key: str) -> list[dict[str, Any]]:
+    """The `setup_changes` rows of one key, oldest first: {id, value (decoded),
+    valid_from, source, ref}."""
+    rows = coach.db.all("SELECT id, value, valid_from, source, ref FROM setup_changes"
+                        " WHERE phase_row_id = ? AND key = ? ORDER BY valid_from, id", (phase_row_id, key))
+    return [{**dict(r), "value": json.loads(r["value"])} for r in rows]
+
+
+def changed_together(coach: "Coach", phase_row_id: str, source: str, ref: str) -> list[str]:
+    """The keys one approved change (its `source` and `ref`) recorded."""
+    return [r["key"] for r in coach.db.all("SELECT DISTINCT key FROM setup_changes WHERE phase_row_id = ?"
+                                           " AND source = ? AND ref = ? ORDER BY id", (phase_row_id, source, ref))]
+
+
+def delete_setup_change(coach: "Coach", row_id: int) -> None:
+    """Remove one `setup_changes` row: only one made today, so no past day
+    changes (an undo of an earlier change records the value back instead).
+    Call inside the caller's transaction, next to `store_setup`."""
+    coach.db.execute("DELETE FROM setup_changes WHERE id = ?", (row_id,))
+
+
+def store_setup(coach: "Coach", phase_row_id: str, setup: dict[str, Any]) -> None:
+    """The phase's latest setup values (`phases.setup`). Call inside the
+    caller's transaction, next to the `setup_changes` row(s) that say from when."""
+    coach.db.execute("UPDATE phases SET setup = ? WHERE id = ?", (json.dumps(setup), phase_row_id))
+
+
+def with_setup_values(setup: dict[str, Any], flat: dict[str, Any]) -> dict[str, Any]:
+    """A copy of `setup` (nested, as stored) with `flat` values (`flat_setup`
+    keys, `logistics.<field>` included) in place; a value of `UNSET`
+    removes the key (the phase's default applies again)."""
+    out = json.loads(json.dumps(setup))
+    for key, value in flat.items():
+        group, field = (out.setdefault("logistics", {}), key.split(".", 1)[1]) if key.startswith("logistics.") \
+            else (out, key)
+        if value is UNSET:
+            group.pop(field, None)
+        else:
+            group[field] = value
+    return out
+
+
+UNSET = object()  # `with_setup_values`: the key is removed
+
+
 def setup_on(coach: "Coach", phase: dict[str, Any], day: Date) -> dict[str, Any]:
     """`phase`'s setup values in force on `day`: per key the latest change
     valid on or before `day` (a key first set later is absent); keys with no
@@ -519,17 +564,37 @@ def maintenance_estimate(coach: "Coach", end: Date, p: dict[str, Any], *,
     return out
 
 
+def avg_counted_activity(coach: "Coach", start: Date, end: Date, activity: dict[str, Any], *,
+                         planned_from: Any = None) -> float:
+    """The average counted activity a day from `start` to `end` (inclusive)
+    with the `activity` params (calibration values): what base maintenance
+    takes off, and what a calibration change moves. `planned_from`: planned
+    wrestling counts from that day (by default the active phase's start).
+    Raises ValueError when a calibration value the days need isn't set."""
+    from .features import training_plan  # features import this module
+
+    kwargs = {} if planned_from is None else {"planned_from": planned_from}
+    return statistics.fmean(training_plan.counted_activity_on(coach, start + n * DAY, activity, **kwargs)["kcal"]
+                            for n in range((end - start).days + 1))
+
+
+def calibration_shift(coach: "Coach", old: dict[str, Any], new: dict[str, Any], today: Date) -> float:
+    """How much the expected counted activity a day moves from the `old` to
+    the `new` activity params (calibration values), over the ACTIVITY_DAYS
+    days before `today`: a calibration change mid-phase."""
+    if all(old[k] == new[k] for k in CALIBRATION_KEYS):
+        return 0.0
+    start, end = today - ACTIVITY_DAYS * DAY, today - DAY
+    return avg_counted_activity(coach, start, end, new) - avg_counted_activity(coach, start, end, old)
+
+
 def _estimate_activity(coach: "Coach", span: tuple[Date, Date], p: dict[str, Any], all_in: float | None,
                        planned_from: Any) -> dict[str, Any]:
     """The average counted activity over `span` and the base maintenance it gives from `all_in`."""
-    from .features import training_plan
-
-    kwargs = {} if planned_from is None else {"planned_from": planned_from}
     out: dict[str, Any] = {"start": span[0].isoformat(), "end": span[1].isoformat(), "avg_counted_kcal": None,
                            "base_kcal": None, "how": ACTIVITY_HOW}
     try:
-        avg = statistics.fmean(training_plan.counted_activity_on(coach, d, p["activity"], **kwargs)["kcal"]
-                               for d in (span[0] + n * DAY for n in range((span[1] - span[0]).days + 1)))
+        avg = avg_counted_activity(coach, *span, p["activity"], planned_from=planned_from)
     except ValueError as exc:  # a calibration value the window needs isn't set yet (phase start)
         out["missing"] = str(exc)
         return out
@@ -668,8 +733,6 @@ def preview(coach: "Coach", setup: dict[str, Any], now: datetime.datetime) -> di
     the targets row confirm stores. Raises ValueError if the numbers don't
     work out: `macro_room.NoRoom`, with the options that would fit, when
     protein and fat leave no room for carbs."""
-    from .features import training_plan
-
     p = params_for(coach.skills, setup["phase_id"], setup)
     yesterday = now.date() - DAY
     # the activity window the model saw (prefill): the estimate's, else the last ACTIVITY_DAYS days
@@ -677,8 +740,7 @@ def preview(coach: "Coach", setup: dict[str, Any], now: datetime.datetime) -> di
     window = (Date.fromisoformat(activity["start"]), Date.fromisoformat(activity["end"]))
     days = [window[0] + n * DAY for n in range((window[1] - window[0]).days + 1)]
     # The window is before the phase start: planned wrestling doesn't count there.
-    counted = [training_plan.counted_activity_on(coach, d, p["activity"], planned_from=now.date()) for d in days]
-    avg_activity = statistics.fmean(c["kcal"] for c in counted)
+    avg_activity = avg_counted_activity(coach, *window, p["activity"], planned_from=now.date())
     avg_steps = avg_day_steps(coach, days, p)
     k = step_kcal_per_step(p, setup["starting_trend_weight_kg"]) if avg_steps is not None else None
     maintenance = setup["maintenance_estimate_kcal"]

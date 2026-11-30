@@ -232,11 +232,12 @@ async def test_setup_values_are_validated_against_params_and_schema(diet_history
 
     await diet_history.on_message("fat 1.3, then 0.9; +600; discount 1.5; sunday evening")
 
-    assert [r.is_error for r in model.results(start)] == [True, True, True, True, False]
+    # ranges are advice (test_ranges_are_advice); only the value's type is refused
+    assert [r.is_error for r in model.results(start)] == [False, False, False, True, False]
     model.script(reply("ok"))
     await diet_history.on_message("what's left?")
     setup = model.requests[-1].input["setup"]
-    assert setup["recorded"] == {"fat_g_per_kg_start": 0.9}
+    assert setup["recorded"] == {"fat_g_per_kg_start": 0.9, "week1_increase_kcal": 600, "run_kcal_discount": 1.5}
 
 
 async def test_start_phase_refuses_while_values_are_missing(diet_history, model):

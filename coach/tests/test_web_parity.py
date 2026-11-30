@@ -57,7 +57,7 @@ async def test_phase_and_targets_list_the_phase_values_as_recorded_with_nothing_
         "block_weeks": "5 weeks", "photos_enabled": "yes"}
     assert v["maintenance_estimate_kcal"] | {"undo": None} == {
         "key": "maintenance_estimate_kcal", "label": "Maintenance estimate", "kind": "number", "value": 2536,
-        "text": "2,536 kcal", "unit": "kcal", "min": 1000, "max": 7000, "step": 10, "moves_targets": True,
+        "text": "2,536 kcal", "unit": "kcal", "min": 0, "step": 10, "moves_targets": True,
         "editable": True,
         "undo": None}
     assert (v["photos_enabled"]["kind"], v["photos_enabled"]["moves_targets"]) == ("boolean", False)
@@ -65,7 +65,7 @@ async def test_phase_and_targets_list_the_phase_values_as_recorded_with_nothing_
     assert view(phase, "setup/phase-targets")["values"]["pending"] == []
 
 
-async def test_a_cut_lists_its_level_and_end_date_and_shows_its_goal_read_only(cut_phase):
+async def test_a_cut_lists_its_level_goal_and_end_date(cut_phase):
     v = values(cut_phase)
 
     assert (v["cut_level"]["kind"], v["cut_level"]["value"], v["cut_level"]["options"]) == (
@@ -142,6 +142,44 @@ async def test_undoing_a_change_that_came_with_new_targets_is_sent_to_telegram(c
     assert phases.targets(cut_phase) == targets and values(cut_phase)["cut_level"]["value"] == "conservative"
 
 
+async def test_a_goal_the_cut_had_no_value_for_reverts_to_the_default_through_a_card(cut_phase, clock, outbox):
+    """The cut started with a level and no goal. A goal set mid-cut clears the
+    level (it drives the deficit); its undo is offered and goes back to no
+    goal with the level as it was, through a card: 75 kg by 13 Jan, 600 kcal
+    (test_setup_change), back to moderate's 750."""
+    clock.current = at("2026-11-18", 12)
+    goal = {"weight_kg": 75, "date": "2027-01-13"}
+    sent = await cut_phase.command("setup/phase-value", {"key": "goal", "value": goal})
+    await cut_phase.on_button("approve_proposal", sent["outcome"]["proposal_id"], at("2026-11-18", 13))
+    assert values(cut_phase)["goal"]["undo"] == {"valid_from": "2026-11-18", "back_to": None,
+                                                 "back_to_text": "not set", "needs_tap": True}
+    targets = phases.targets(cut_phase)
+
+    undone = await cut_phase.command("setup/revert", {"key": "goal"})
+
+    assert undone["outcome"]["status"] == "sent"
+    proposal = proposals.get(cut_phase, undone["outcome"]["proposal_id"])
+    assert proposal["new_values"] == {"goal": None, "cut_level": "moderate", "deficit_kcal": 750}
+    assert phases.targets(cut_phase) == targets  # nothing until the tap
+    await cut_phase.on_button("approve_proposal", proposal["id"], at("2026-11-18", 14))
+    assert (phases.setup_value(cut_phase, "goal"), phases.setup_value(cut_phase, "cut_level")) == (None, "moderate")
+    assert round(phases.targets(cut_phase)["surplus_kcal"]) == -750
+
+
+async def test_the_web_edits_a_cuts_goal_through_the_same_tool(cut_phase, clock, outbox):
+    clock.current = at("2026-11-18", 12)
+    goal = values(cut_phase)["goal"]
+    assert (goal["kind"], goal["editable"]) == ("goal", True)
+
+    result = await cut_phase.command("setup/phase-value", {"key": "goal", "value": {"weight_kg": 75,
+                                                                                   "date": "2027-01-13"}})
+
+    assert result["outcome"]["status"] == "sent"
+    assert "Goal: none → 75 kg by 2027-01-13" in cards(outbox)[-1].text
+    bad = await refused(cut_phase, "setup/phase-value", {"key": "goal", "value": {"weight_kg": 75}})
+    assert bad == (400, "goal: {'weight_kg': 75} is not valid under any of the given schemas")
+
+
 async def test_no_room_for_carbs_is_refused_with_the_options_and_no_card(cut_phase, clock, outbox):
     clock.current = at("2026-11-18", 12)
 
@@ -153,10 +191,11 @@ async def test_no_room_for_carbs_is_refused_with_the_options_and_no_card(cut_pha
 
 @pytest.mark.parametrize("body, reason", [
     ({"key": "goal", "value": {"weight_kg": 75, "date": "2027-01-31"}},
-     "goal can't be changed here: tell the coach in Telegram."),
+     "'goal' isn't a phase value here."),  # a cut's value
     ({"key": "logistics.evening_reminder_time", "value": "21:00"},
      "'logistics.evening_reminder_time' isn't a phase value here."),
-    ({"key": "maintenance_estimate_kcal", "value": 500}, "maintenance_estimate_kcal: 500 is less than the minimum of 1000"),
+    ({"key": "maintenance_estimate_kcal", "value": 0},  # the math needs a positive number; a range is advice
+     "maintenance_estimate_kcal: 0 is less than or equal to the minimum of 0"),
     ({"key": "block_weeks"}, "value is missing."),
 ])
 async def test_a_bad_phase_value_is_refused_with_its_reason(phase, outbox, body, reason):

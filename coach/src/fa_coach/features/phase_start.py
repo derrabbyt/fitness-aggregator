@@ -30,7 +30,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
-from .. import body_fat, cut, macro_room, phases, progression
+from .. import body_fat, cut, macro_room, phases, progression, setup_advice, setup_targets
 from ..ask import ToolError
 from ..ports import Button, ChatTurn, ModelError
 from ..registry import registry
@@ -179,6 +179,7 @@ def setup_state(coach, setup: dict[str, Any], now: datetime.datetime) -> dict[st
 
 
 def _limits(p: dict[str, Any]) -> dict[str, Any]:
+    """The sensible ranges the model suggests within: advice, never a limit (`setup_advice`)."""
     limits = {"fat_g_per_kg_start": [p["macros"]["fat_g_per_kg_min"], p["macros"]["fat_g_per_kg_max"]],
               "run_kcal_discount": "more than 0, at most 1"}
     if "week1_increase_kcal" in p["start"]:
@@ -226,10 +227,12 @@ def _fixed_fat(p: dict[str, Any]) -> float | None:
     "latest body-fat estimate; code derives the deficit), and end_date "
     "(optional, a mini-cut's last day). Optional values the user declines are recorded as null. "
     "Returns what is still needed (exercise_classification: classify the exercises with classify_exercises). "
-    "After the phase started, changes any of these values of the active phase from today: one that doesn't move "
+    "A value outside its sensible range is still recorded (the user's call), with `advice`: say in one line that "
+    "you'd advise against it and why. Only the value's type and the math refuse it. "
+    "After the phase started, changes any of these values of the active phase from today: one that can't move "
     "targets (logistics, photos, time goal, waist, step goal, block weeks, end date) applies at once (`updated`); "
-    "one that does (maintenance, starting calories or weight, calibration, fat, week-1 increase, a cut's level or "
-    "goal: code recomputes the deficit and band) goes to the user as a card with old -> new targets and the "
+    "one that can (" + ", ".join(setup_targets.MOVES_TARGETS) + "; a cut's goal clears its level and drives "
+    "the deficit, a level decides again) goes to the user as a card with old -> new targets and the "
     "MyFitnessPal goal, and applies only when they tap Approve (`proposal`, with the coach's advice; nothing has "
     "changed yet, say so). With no room for carbs it returns {applied: false, problem, options}: offer those.",
     {
@@ -249,7 +252,7 @@ async def record_setup_value(coach, args: dict[str, Any], now: datetime.datetime
     problems = validate_value(coach, setup["phase_id"], key, value)
     if problems:
         raise ToolError(f"{key}: " + "; ".join(problems))
-    values = _with(setup["values"], key, value)
+    values = phases.with_setup_values(setup["values"], {key: value})
     with coach.db.transaction():
         coach.db.execute(
             "UPDATE phase_setups SET setup_values = ?, status = 'collecting', updated_at = ? WHERE id = ?",
@@ -257,22 +260,23 @@ async def record_setup_value(coach, args: dict[str, Any], now: datetime.datetime
         )
     if setup["status"] == "pending":
         _retire_card(coach, setup, "Out of date: a value changed after this preview. Nothing was started.")
-    return {"recorded": {key: value}, "still_needed": still_needed(coach, setup["phase_id"], values, now.date())}
+    out = {"recorded": {key: value}, "still_needed": still_needed(coach, setup["phase_id"], values, now.date())}
+    return with_advice(out, setup_advice.advice(coach.skills, setup["phase_id"], {key: value}))
 
 
-def _with(values: dict[str, Any], key: str, value: Any) -> dict[str, Any]:
-    out = json.loads(json.dumps(values))
-    if key.startswith("logistics."):
-        out.setdefault("logistics", {})[key.split(".", 1)[1]] = value
-    else:
-        out[key] = value
-    return out
+def with_advice(result: dict[str, Any], advice: list[dict[str, str]]) -> dict[str, Any]:
+    """A recording tool's result with the ranges the values miss: recorded
+    anyway (the user's call), the model passes the advice on."""
+    if not advice:
+        return result
+    return {**result, "advice": advice,
+            "advice_note": "recorded as the user's call; say in one line that the coach advises against it and why"}
 
 
-def validate_value(coach, phase_id: str, key: str, value: Any, ranges: bool = True) -> list[str]:
-    """The value's problems. `ranges=False` (a change during the phase) leaves
-    out the phase's ranges for fat and the week-1 increase: they are advice
-    on the setup-change card then (features/setup_change.py)."""
+def validate_value(coach, phase_id: str, key: str, value: Any) -> list[str]:
+    """The value's hard problems: its type and what the math needs (the
+    phase_setup schema), a cut's value in another phase. Ranges are advice,
+    never a problem (`setup_advice`)."""
     schema = coach.skills.schema("phase_setup")["properties"]
     if key.startswith("logistics."):
         subschema = schema["logistics"]["properties"][key.split(".", 1)[1]]
@@ -284,18 +288,11 @@ def validate_value(coach, phase_id: str, key: str, value: Any, ranges: bool = Tr
     p = coach.skills.params(phase_id)
     if key in cut.SETUP_KEYS and phase_id != cut.PHASE_ID:
         problems.append("only a cut takes this value")
-    if key == "fat_g_per_kg_start" and ranges:
-        low, high = p["macros"]["fat_g_per_kg_min"], p["macros"]["fat_g_per_kg_max"]
-        if value < low or (high is not None and value > high):
-            problems.append(f"must be within {low}..{high} g/kg for this phase")
     if key == "week1_increase_kcal":
-        bounds = p["start"].get("week1_increase_kcal")
-        if bounds is None:
+        if p["start"].get("week1_increase_kcal") is None:
             problems.append("this phase has no week-1 increase")
         elif value is None:
             problems.append("must be a number")
-        elif ranges and not bounds[0] <= value <= bounds[1]:
-            problems.append(f"must be within {bounds[0]}..{bounds[1]} kcal")
     return problems
 
 
@@ -337,6 +334,7 @@ async def start_phase(coach, args: dict[str, Any], now: datetime.datetime) -> di
         raise ToolError(str(exc)) from exc
     if plan is not None:
         result["cut"] = plan
+    result["advice"] = setup_advice.texts(setup_advice.advice(coach.skills, setup["phase_id"], phases.flat_setup(full)))
     result["exercises"] = [{"name": e["title"], "classification": e["classification"]}
                            for e in progression.exercises(coach, lifts.history_start(now.date()), now.date())]
     with coach.db.transaction():
@@ -433,7 +431,7 @@ def render_card(preview: dict[str, Any]) -> str:
     run = f"{days['run']:,} kcal (typical run)" if days["run"] is not None else "rest day + the synced run's kcal"
     lines = [
         f"Week-1 preview: {preview['phase_name']}",
-        *_cut_lines(preview.get("cut")),
+        *cut_lines(preview.get("cut")),
         f"Average daily target: {preview['average_daily_target_kcal']:,} kcal",
         f"MyFitnessPal goal: {goal['kcal']:,} kcal · P {goal['protein_g']} g · C {goal['carbs_g']} g · "
         f"F {goal['fat_g']} g (a rest day; activity comes on top: add it in your head in MyFitnessPal, "
@@ -465,10 +463,12 @@ def render_card(preview: dict[str, Any]) -> str:
         names = [e["name"] for e in exercises if (e["classification"] or "counts") == cls]
         if names:
             lines.append(f"{label}: {', '.join(names)}.")
+    if preview.get("advice"):  # the user's values outside their sensible ranges: their call
+        lines += ["The coach advises against it:", *(f"- {a}" for a in preview["advice"])]
     return "\n".join(lines)
 
 
-def _cut_lines(plan: dict[str, Any] | None) -> list[str]:
+def cut_lines(plan: dict[str, Any] | None) -> list[str]:
     """The cut's level, deficit, target rate and band (and its goal and warning) on the card."""
     if plan is None:
         return []

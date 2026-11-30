@@ -1,17 +1,17 @@
 {
   "editable": true,
   "items": [
-    { "key": "maintenance_estimate_kcal", "label": "Maintenance estimate", "kind": "number", "value": 2400, "text": "2,400 kcal", "unit": "kcal", "min": 1000, "max": 7000, "step": 10, "moves_targets": true, "editable": true,
+    { "key": "maintenance_estimate_kcal", "label": "Maintenance estimate", "kind": "number", "value": 2400, "text": "2,400 kcal", "unit": "kcal", "min": 0, "step": 10, "moves_targets": true, "editable": true,
       "undo": { "valid_from": "2026-11-18", "back_to": 2536, "back_to_text": "2,536 kcal", "needs_tap": true } },
     { "key": "maintenance_includes_activity", "label": "Maintenance includes activity", "kind": "boolean", "value": true, "text": "yes", "unit": "", "moves_targets": true, "editable": true, "undo": null },
-    { "key": "starting_calories_kcal", "label": "Starting calories", "kind": "number", "value": 2000, "text": "2,000 kcal", "unit": "kcal", "min": 800, "max": 6000, "step": 10, "moves_targets": true, "editable": true, "undo": null },
-    { "key": "starting_trend_weight_kg", "label": "Starting trend weight", "kind": "number", "value": 80.5, "text": "80.5 kg", "unit": "kg", "min": 30, "max": 250, "step": 0.1, "moves_targets": true, "editable": true, "undo": null },
-    { "key": "fat_g_per_kg_start", "label": "Fat", "kind": "number", "value": 0.6, "text": "0.6 g/kg", "unit": "g/kg", "step": 0.05, "moves_targets": true, "editable": true, "undo": null },
+    { "key": "starting_calories_kcal", "label": "Starting calories", "kind": "number", "value": 2000, "text": "2,000 kcal", "unit": "kcal", "min": 0, "step": 10, "moves_targets": true, "editable": true, "undo": null },
+    { "key": "starting_trend_weight_kg", "label": "Starting trend weight", "kind": "number", "value": 80.5, "text": "80.5 kg", "unit": "kg", "min": 0, "step": 0.1, "moves_targets": true, "editable": true, "undo": null },
+    { "key": "fat_g_per_kg_start", "label": "Fat", "kind": "number", "value": 0.6, "text": "0.6 g/kg", "unit": "g/kg", "min": 0, "step": 0.05, "moves_targets": true, "editable": true, "undo": null },
     { "key": "cut_level", "label": "Cut level", "kind": "choice", "value": "moderate", "text": "moderate", "unit": "", "options": ["conservative", "moderate", "aggressive"], "moves_targets": true, "editable": true, "undo": null },
-    { "key": "goal", "label": "Goal", "kind": "text", "value": null, "text": "none", "unit": "", "moves_targets": true, "editable": false, "undo": null },
+    { "key": "goal", "label": "Goal", "kind": "goal", "value": { "weight_kg": 75, "date": "2027-01-13" }, "text": "75 kg by 2027-01-13", "unit": "", "moves_targets": true, "editable": true, "undo": null },
     { "key": "end_date", "label": "End date", "kind": "date", "value": null, "text": "none", "unit": "", "moves_targets": false, "editable": true, "undo": null },
     { "key": "time_goal_weeks", "label": "Time goal", "kind": "number", "value": null, "text": "none", "unit": "weeks", "min": 1, "step": 1, "moves_targets": false, "editable": true, "undo": null },
-    { "key": "block_weeks", "label": "Training block", "kind": "number", "value": 6, "text": "6 weeks", "unit": "weeks", "min": 2, "max": 12, "step": 1, "moves_targets": false, "editable": true,
+    { "key": "block_weeks", "label": "Training block", "kind": "number", "value": 6, "text": "6 weeks", "unit": "weeks", "min": 1, "step": 1, "moves_targets": false, "editable": true,
       "undo": { "valid_from": "2026-11-18", "back_to": 5, "back_to_text": "5 weeks (default)", "needs_tap": false } },
     { "key": "photos_enabled", "label": "Progress photos", "kind": "boolean", "value": true, "text": "yes", "unit": "", "moves_targets": false, "editable": true, "undo": null }
   ],
