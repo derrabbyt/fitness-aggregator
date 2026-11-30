@@ -6,7 +6,7 @@ import { Card } from '../../ui/card';
 import { fmt } from '../../ui/format';
 import { State } from '../../ui/state';
 import { EditRow, EditState } from './edit-row';
-import { ActivityKey, ActivityResult, ActivityView } from './setup.types';
+import { ActivityKey, ActivityResult, ActivityView, RevertResult, Undo } from './setup.types';
 
 const ROWS: readonly { key: ActivityKey; label: string; unit: string; step: string }[] = [
   { key: 'run_kcal_discount', label: 'Runs counted', unit: '%', step: '1' },
@@ -16,8 +16,9 @@ const ROWS: readonly { key: ActivityKey; label: string; unit: string; step: stri
 
 /**
  * Setup › Activity values: the calibration values. A change doesn't apply
- * here: it becomes a proposal whose card goes to Telegram, and nothing changes
- * until it is approved there.
+ * here: as in chat (record_setup_value) it becomes a card in Telegram with
+ * old → new targets, and nothing changes until it is approved there. An
+ * approved change can be undone the same way (`setup/revert`).
  */
 @Component({
   selector: 'app-activity-page',
@@ -39,6 +40,7 @@ const ROWS: readonly { key: ActivityKey; label: string; unit: string; step: stri
             @for (r of rows; track r.key) {
               <app-edit-row [label]="r.label" [value]="shown(v, r.key)" [editable]="v.editable"
                             editLabel="Change" saveLabel="Propose"
+                            [undo]="undoOf(v, r.key)" (undone)="undo(r.key)"
                             [editing]="edit.open() === r.key" [busy]="edit.busy() === r.key"
                             [error]="edit.errorFor(r.key)" [notice]="edit.noticeFor(r.key)"
                             (edit)="start(r.key, v)" (cancel)="edit.cancel()" (save)="propose(r.key)">
@@ -95,9 +97,22 @@ export class ActivityPage {
     const value = n != null && key === 'run_kcal_discount' ? Math.round(n * 10) / 1000 : n;
     this.edit.save(key, this.api.command<ActivityResult>('setup/activity', { values: { [key]: value } }), (r) => {
       this.view.data.set(r.section);
-      return r.proposal.referenced
-        ? 'That change is already waiting for your tap in Telegram.'
-        : 'Sent to Telegram. It applies once you approve it there.';
+      return r.outcome.message;
+    });
+  }
+
+  /** The row's undo, the run discount's "back to" as a percentage like its value. */
+  protected undoOf(v: ActivityView, key: ActivityKey): Undo | null {
+    const u = v.undo[key];
+    if (!u || key !== 'run_kcal_discount' || typeof u.back_to !== 'number') return u ?? null;
+    return { ...u, back_to_text: `${fmt(u.back_to * 100)} %` };
+  }
+
+  /** Back to the value before: through a card in Telegram, like the change itself. */
+  protected undo(key: ActivityKey): void {
+    this.edit.save(key, this.api.command<RevertResult>('setup/revert', { key }), (r) => {
+      this.view.load();
+      return r.outcome.message;
     });
   }
 }

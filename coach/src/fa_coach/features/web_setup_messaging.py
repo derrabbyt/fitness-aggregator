@@ -3,7 +3,8 @@ check-in (weekday and time), the evening reminder time (also when the day's
 non-urgent messages go out, bundled: messaging.py) and the step-floor window
 (`soft_floor_min_days`). Each
 saves directly (`setup/messaging` {field, value}), through chat's
-`record_setup_value` with the `logistics.<field>` key.
+`record_setup_value` with the `logistics.<field>` key; `undo` names the
+fields changed since the phase start (`setup/revert`).
 """
 
 import datetime
@@ -11,7 +12,7 @@ from typing import Any
 
 from .. import phases, views
 from ..registry import registry
-from . import web_setup
+from . import setup_undo, web_setup
 
 FIELDS = ("weekly_checkin", "evening_reminder_time", "soft_floor_min_days")
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -45,6 +46,7 @@ def messaging(coach, query: dict[str, str], now: datetime.datetime) -> dict[str,
         "weekly_checkin": {"day": day, "time": time} if check_in else None,
         "evening_reminder_time": v["evening_reminder_time"],
         "soft_floor_min_days": v["soft_floor_min_days"],
+        "undo": {f: u for f in FIELDS if (u := setup_undo.undo_of(coach, f"logistics.{f}")) is not None},
     }
 
 
@@ -57,5 +59,5 @@ async def set_messaging(coach, body: dict[str, Any], now: datetime.datetime) -> 
     if name not in FIELDS:
         raise views.WebError(400, f"{name!r} isn't a messaging value ({', '.join(FIELDS)}).")
     value = views.field(body, "value")
-    await views.run_tool(coach, "record_setup_value", {"key": f"logistics.{name}", "value": value}, now)
+    await web_setup.record(coach, f"logistics.{name}", value, now)
     return messaging(coach, {}, now)

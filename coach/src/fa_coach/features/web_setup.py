@@ -14,8 +14,11 @@ one. The frontend shows a section without a part as "coming soon".
 Edits run the chat tools (`views.run_tool`): the tool's input schema, then the
 tool itself, so values are validated the same way as in chat and a refusal
 comes back as the same reason (HTTP 400). Nothing here changes targets, the
-phase or the MFP goal directly: calibration values only become a proposal
-(`propose_change`) approved in Telegram, and starting a phase stays there.
+phase or the MFP goal directly: a setup value goes through chat's
+`record_setup_value` (`record`), so one that moves targets becomes its card
+in Telegram ("sent to Telegram for your tap") and the rest apply at once;
+starting a phase stays in Telegram. Each value with a change since the
+phase start shows its undo (`setup_undo.undo_of`, `setup/revert`).
 """
 
 import datetime
@@ -50,6 +53,34 @@ def require_editable(coach) -> dict[str, Any]:
     if phase is None:
         raise views.WebError(409, NO_PHASE)
     return phase
+
+
+SENT = "Sent to Telegram for your tap. Nothing changes until you approve it there."
+WAITING = "That change is already waiting for your tap in Telegram."
+APPLIED = "Saved. Applies from today."
+
+
+async def record(coach, key: str, value: Any, now: datetime.datetime) -> dict[str, Any]:
+    """A setup value changed on the page: chat's `record_setup_value`, so a
+    value that moves targets becomes the same card in Telegram and the rest
+    apply directly (coach-control 09). Returns the `outcome` for the page."""
+    require_editable(coach)
+    result = await views.run_tool(coach, "record_setup_value", {"key": key, "value": value}, now)
+    return outcome(result, APPLIED)
+
+
+def outcome(result: dict[str, Any], applied: str) -> dict[str, Any]:
+    """What a setup tool's result means for the page: {status: applied |
+    sent (a card went to Telegram) | waiting (the same change already has
+    one), message, proposal_id?}. No room for carbs is refused (400) with
+    the options, as chat offers them."""
+    p = result.get("proposal")
+    if p is not None:
+        status, message = ("waiting", WAITING) if p.get("referenced") else ("sent", SENT)
+        return {"status": status, "message": message, "proposal_id": p["id"]}
+    if result.get("applied") is False:
+        raise views.WebError(400, " ".join([result["problem"], *(o["text"] for o in result.get("options", []))]))
+    return {"status": "applied", "message": applied}
 
 
 def setup_range(coach, key: str) -> dict[str, Any]:

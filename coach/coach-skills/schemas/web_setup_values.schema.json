@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "web_setup_values.schema.json",
+  "title": "Web: Setup, Phase & targets, the phase's values",
+  "description": "Part `values` of GET /api/coach/setup/phase-targets: the values the active phase was set up with (calibration is in Activity values, logistics in Messaging, the step goal in its own row). POST /api/coach/setup/phase-value {key, value} records one as chat does (record_setup_value): one that moves targets becomes a card in Telegram and nothing changes until it is approved there; the others apply from today. Returns {outcome: {status: applied | sent | waiting, message, proposal_id?}, section: the Phase & targets view}. POST /api/coach/setup/revert {key} undoes the latest change of a value (`undo`) and returns the tool's result with `outcome`.",
+  "type": "object",
+  "required": ["editable", "items", "pending"],
+  "additionalProperties": false,
+  "$defs": {
+    "undo": {
+      "type": ["object", "null"],
+      "description": "The latest change since the phase start that `setup/revert` undoes; null when the value is as set at the start.",
+      "required": ["valid_from", "back_to", "back_to_text", "needs_tap"],
+      "additionalProperties": false,
+      "properties": {
+        "valid_from": { "type": "string", "format": "date", "description": "The day the change undone applied from." },
+        "back_to": { "description": "The value after the undo (the phase's default when the setup had none)." },
+        "back_to_text": { "type": "string" },
+        "needs_tap": { "type": "boolean", "description": "The change came with new targets: the undo goes back through a card in Telegram." }
+      }
+    }
+  },
+  "properties": {
+    "editable": { "type": "boolean", "description": "A phase is active and no phase setup is open." },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "label", "kind", "value", "text", "unit", "moves_targets", "editable", "undo"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "description": "The record_setup_value key." },
+          "label": { "type": "string" },
+          "kind": { "enum": ["number", "boolean", "choice", "date", "text"], "description": "text: shown only (a cut's goal is changed in chat)." },
+          "value": { "description": "As stored; the phase's default when the setup has none." },
+          "text": { "type": "string", "description": "The value as shown, with its unit (\"none\" when empty)." },
+          "unit": { "type": "string" },
+          "min": { "type": "number" },
+          "max": { "type": "number" },
+          "step": { "type": "number" },
+          "options": { "type": "array", "items": { "type": "string" } },
+          "moves_targets": { "type": "boolean", "description": "A change can move targets, so it may go to Telegram as a card (the outcome says)." },
+          "editable": { "type": "boolean" },
+          "undo": { "$ref": "#/$defs/undo" }
+        }
+      }
+    },
+    "pending": {
+      "type": "array",
+      "description": "Open setup-change cards waiting for a tap in Telegram (calibration ones are listed in Activity values).",
+      "items": {
+        "type": "object",
+        "required": ["id", "change", "created_at"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "change": { "type": "string" },
+          "created_at": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "web_setup_phase_targets.schema.json",
   "title": "Web: Setup, Phase & targets",
-  "description": "GET /api/coach/setup/phase-targets. The active phase, the targets in force today and the step goal. POST /api/coach/setup/step-goal {step_goal} records a new step goal (chat's record_setup_value) and returns this view; nothing else here is editable from the web: targets change through proposals approved in Telegram and a phase starts there.",
+  "description": "GET /api/coach/setup/phase-targets. The active phase, the targets in force today, the step goal and (part `values`, web_setup_values.schema.json) the phase's recorded values. POST /api/coach/setup/step-goal {step_goal} records a new step goal (chat's record_setup_value) and returns this view. Targets change only through cards approved in Telegram and a phase starts there.",
   "type": "object",
   "required": ["phase", "targets", "step_goal"],
   "additionalProperties": false,
@@ -59,8 +59,10 @@
         "min": { "type": "number" },
         "max": { "type": "number" },
         "min_exclusive": { "type": "boolean" },
-        "editable": { "type": "boolean", "description": "A phase is active and no phase setup is open." }
+        "editable": { "type": "boolean", "description": "A phase is active and no phase setup is open." },
+        "undo": { "$ref": "web_setup_values.schema.json#/$defs/undo" }
       }
-    }
+    },
+    "values": { "type": "object", "description": "A view part: web_setup_values.schema.json." }
   }
 }

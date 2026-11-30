@@ -12,5 +12,8 @@
       "created_at": "2026-11-10T12:00:00+01:00",
       "change": "wrestling kcal per session → 500"
     }
-  ]
+  ],
+  "undo": {
+    "lifting_kcal_per_session": { "valid_from": "2026-11-16", "back_to": 250, "back_to_text": "250 kcal", "needs_tap": true }
+  }
 }

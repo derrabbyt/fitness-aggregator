@@ -1,8 +1,8 @@
 """The web page's Setup (coach-web ticket 10): the section list with one-line
 summaries, Phase & targets (with the step goal edit), Messaging (saved
-directly) and Activity values (a change becomes a calibration proposal
-approved in Telegram). Edits go through the chat tools (`record_setup_value`,
-`propose_change`), so they are validated the same way and refused with the
+directly) and Activity values (a change becomes the setup-change card
+approved in Telegram). Edits go through chat's `record_setup_value`
+(coach-control 09), so they are validated the same way and refused with the
 same reasons.
 
 Uses the worked example of test_weekly_checkin: the reverse starts Mon 9 Nov
@@ -63,7 +63,8 @@ async def test_phase_and_targets_show_the_phase_and_the_targets_in_force(phase):
     assert (t["surplus_kcal"], t["avg_daily_target_kcal"], t["mfp_goal_kcal"]) == (-236, 2300, 2300)
     assert t["at_step_goal"] == {"rest": 2334, "lifting": 2634, "wrestling": 2934}  # 2334.5 + 300 / 600
     assert t["today"] == {"kcal": 2300, "protein_g": 161, "carbs_g": 251, "fat_g": 72}  # 9,000 steps today
-    assert pt["step_goal"] == {"value": 10000, "default": 10000, "min": 1000, "max": 40000, "editable": True}
+    assert pt["step_goal"] == {"value": 10000, "default": 10000, "min": 1000, "max": 40000, "editable": True,
+                               "undo": None}
 
 
 async def test_changing_the_step_goal_moves_only_where_zero_is(phase, api, outbox):
@@ -124,6 +125,7 @@ async def test_messaging_shows_when_the_coach_writes(phase):
         "weekly_checkin": {"day": "mon", "time": "09:00"},
         "evening_reminder_time": "20:30",
         "soft_floor_min_days": 5,
+        "undo": {},
     }
 
 
@@ -195,16 +197,17 @@ async def test_an_activity_change_becomes_a_proposal_approved_in_telegram(phase,
     assert p["new_values"] == {"wrestling_kcal_per_session": 500}  # only what changed
     assert p["change"] == "wrestling kcal per session → 500"
     assert p["referenced"] is False
+    assert result["outcome"] == {"status": "sent", "message": web_setup.SENT, "proposal_id": p["id"]}
     stored = proposals.get(phase, p["id"])
     assert (stored["type"], stored["status"], stored["source"]) == ("calibration_change", "open", "user_request")
     # Nothing changes yet; the section shows the change waiting.
     assert view(phase, "setup/activity")["values"]["wrestling_kcal_per_session"]["value"] == 600
     assert [x["id"] for x in result["section"]["pending"]] == [p["id"]]
     assert view(phase, "setup")["activity"]["summary"].endswith("· change waiting in Telegram")
-    # The card goes to Telegram with approve / reject / counter.
+    # The card chat sends goes to Telegram with approve / reject.
     card = [m for m in outbox.sent if m.buttons][-1]
-    assert card.text.startswith("Proposal: wrestling kcal per session → 500. Changed on the web page.")
-    assert [b.action for b in card.buttons[0]] == ["approve_proposal", "reject_proposal", "counter_proposal"]
+    assert card.text.startswith("Setup change, from the day you approve it:\n- Wrestling kcal per session: 600 → 500")
+    assert [b.action for b in card.buttons[0]] == ["approve_proposal", "reject_proposal"]
 
     await phase.on_button("approve_proposal", p["id"])
 
@@ -218,25 +221,18 @@ async def test_the_same_change_again_points_to_the_open_proposal(phase, outbox):
 
     assert again["proposal"]["id"] == first["proposal"]["id"]
     assert again["proposal"]["referenced"] is True
+    assert again["outcome"]["status"] == "waiting"
     assert len([m for m in outbox.sent if m.buttons]) == 1
 
 
-async def test_an_out_of_range_activity_value_still_gets_a_card_with_the_range_as_advice(phase, outbox):
-    result = await phase.command("setup/activity", {"values": {"run_kcal_discount": 1.5}})
-
-    stored = proposals.get(phase, result["proposal"]["id"])
-    assert stored["status"] == "open" and [a["violation"] for a in stored["advice"]] == ["out_of_range"]
-    card = [m for m in outbox.sent if m.buttons][-1]
-    assert "The coach advises against it" in card.text and "run_kcal_discount = 1.5 is outside 0–1" in card.text
-
-
 @pytest.mark.parametrize("values, reason", [
-    ({"lifting_kcal_per_session": -10},
-     "lifting_kcal_per_session = -10 can't be counted: it must be a number of 0 or more."),
+    ({"lifting_kcal_per_session": -10}, "lifting_kcal_per_session: -10 is less than the minimum of 0"),
+    ({"run_kcal_discount": 1.5}, "run_kcal_discount: 1.5 is greater than the maximum of 1"),
     ({"soft_step_floor": 8000},
      "soft_step_floor isn't a calibration value (run_kcal_discount, wrestling_kcal_per_session, "
      "lifting_kcal_per_session)."),
-    ({"run_kcal_discount": "high"}, "new_values/run_kcal_discount: 'high' is not of type 'number'"),
+    ({"run_kcal_discount": "high"}, "run_kcal_discount: 'high' is not of type 'number'"),
+    ({"run_kcal_discount": 0.8, "lifting_kcal_per_session": 250}, "Change one value at a time."),
     ({"run_kcal_discount": 0.75}, "Those are the current values; nothing to change."),
     ({}, "values must name at least one activity value."),
 ])

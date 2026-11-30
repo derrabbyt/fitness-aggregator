@@ -6,12 +6,15 @@ import { Card } from '../../ui/card';
 import { dayLabel, fmt, signed } from '../../ui/format';
 import { State } from '../../ui/state';
 import { EditRow, EditState } from './edit-row';
-import { PhaseTargetsView } from './setup.types';
+import { PhaseTargetsView, PhaseValue, PhaseValueResult, RevertResult } from './setup.types';
 
 /**
- * Setup › Phase & targets: the active phase, the targets in force today and
- * the step goal, the one value edited here. Targets change only through
- * proposals approved in Telegram; a phase starts there too.
+ * Setup › Phase & targets: the active phase, the targets in force today, the
+ * phase's values and the step goal. A value is changed as in chat
+ * (`setup/phase-value`, record_setup_value): one that moves targets answers
+ * "sent to Telegram for your tap" and changes nothing until it is approved
+ * there; the others apply from today. Each change since the phase start can
+ * be undone (`setup/revert`). A phase starts in Telegram.
  */
 @Component({
   selector: 'app-phase-targets-page',
@@ -64,10 +67,54 @@ import { PhaseTargetsView } from './setup.types';
             </app-card>
           }
 
+          @if (v.values.items.length) {
+            <app-card label="Phase values">
+              @if (v.values.pending.length) {
+                <div class="info pending" role="status">
+                  <div class="m small">Waiting for your tap in Telegram</div>
+                  @for (p of v.values.pending; track p.id) { <div class="t2 small">{{ p.change }}</div> }
+                </div>
+              }
+              @for (x of v.values.items; track x.key) {
+                <app-edit-row [label]="x.label" [value]="x.text" [editable]="x.editable"
+                              [hint]="x.kind === 'text' ? 'Change it in Telegram' : ''"
+                              editLabel="Change" [saveLabel]="x.moves_targets ? 'Propose' : 'Save'"
+                              [editing]="edit.open() === x.key" [busy]="edit.busy() === x.key"
+                              [error]="edit.errorFor(x.key)" [notice]="edit.noticeFor(x.key)"
+                              [undo]="x.undo" (undone)="undo(x.key)"
+                              (edit)="startValue(x)" (cancel)="edit.cancel()" (save)="saveValue(x)">
+                  @switch (x.kind) {
+                    @case ('number') {
+                      <input type="number" inputmode="decimal" [attr.step]="x.step" [attr.min]="x.min" [attr.max]="x.max"
+                             [attr.aria-label]="x.label" [value]="draft()" (input)="draft.set(value($event))" />
+                      @if (x.unit) { <span class="unit">{{ x.unit }}</span> }
+                    }
+                    @case ('boolean') {
+                      <select [attr.aria-label]="x.label" (change)="draft.set(value($event))">
+                        <option value="true" [selected]="draft() === 'true'">Yes</option>
+                        <option value="false" [selected]="draft() === 'false'">No</option>
+                      </select>
+                    }
+                    @case ('choice') {
+                      <select [attr.aria-label]="x.label" (change)="draft.set(value($event))">
+                        @for (o of x.options ?? []; track o) { <option [value]="o" [selected]="o === draft()">{{ cap(o) }}</option> }
+                      </select>
+                    }
+                    @case ('date') {
+                      <input type="date" [attr.aria-label]="x.label" [value]="draft()" (input)="draft.set(value($event))" />
+                      <span class="unit">empty: none</span>
+                    }
+                  }
+                </app-edit-row>
+              }
+            </app-card>
+          }
+
           <app-card label="Steps">
             <app-edit-row label="Step goal" [value]="fmt(v.step_goal.value) + ' steps'" [editable]="v.step_goal.editable"
                           [editing]="edit.open() === 'step'" [busy]="edit.busy() === 'step'"
                           [error]="edit.errorFor('step')" [notice]="edit.noticeFor('step')"
+                          [undo]="v.step_goal.undo" (undone)="undo('step_goal', 'step')"
                           (edit)="startStep(v.step_goal.value)" (cancel)="edit.cancel()" (save)="saveStep()">
               <input type="number" inputmode="numeric" step="500" [min]="v.step_goal.min" [max]="v.step_goal.max"
                      aria-label="Step goal" [value]="draft()" (input)="draft.set(value($event))" />
@@ -82,7 +129,10 @@ import { PhaseTargetsView } from './setup.types';
       }
     </div>
   `,
-  styles: `@media (min-width: 900px) { .stack { max-width: 640px; } }`,
+  styles: `
+    .pending { display: grid; gap: 2px; margin-bottom: 12px; }
+    @media (min-width: 900px) { .stack { max-width: 640px; } }
+  `,
 })
 export class PhaseTargetsPage {
   private readonly api = inject(CoachApi);
@@ -104,6 +154,36 @@ export class PhaseTargetsPage {
   protected startStep(current: number): void {
     this.draft.set(String(current));
     this.edit.start('step');
+  }
+
+  protected cap(s: string): string {
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+
+  protected startValue(x: PhaseValue): void {
+    this.draft.set(x.value == null || typeof x.value === 'object' ? '' : String(x.value));
+    this.edit.start(x.key);
+  }
+
+  /** As chat records it: a value that moves targets goes to Telegram as a card, the rest apply from today. */
+  protected saveValue(x: PhaseValue): void {
+    const raw = this.draft().trim();
+    const value = x.kind === 'boolean' ? raw === 'true'
+      : x.kind === 'number' ? (raw === '' ? null : Number(raw))
+      : raw === '' ? null : raw;
+    const request = this.api.command<PhaseValueResult>('setup/phase-value', { key: x.key, value });
+    this.edit.save(x.key, request, (r) => {
+      this.view.data.set(r.section);
+      return r.outcome.message;
+    });
+  }
+
+  /** Back to the value before its latest change (`setup/revert`); one that came with new targets needs a tap. */
+  protected undo(key: string, row = key): void {
+    this.edit.save(row, this.api.command<RevertResult>('setup/revert', { key }), (r) => {
+      this.view.load();
+      return r.outcome.message;
+    });
   }
 
   protected saveStep(): void {
