@@ -159,3 +159,50 @@ async def test_a_reverse_maintenance_change_moves_base_and_surplus_but_not_what_
     assert (round(targets["avg_daily_target_kcal"]), round(targets["base_maintenance_kcal"]),
             round(targets["surplus_kcal"])) == (2300, 2400, -100)
     assert len(api.goal_writes()) == writes
+
+
+# --- code-review fixes ------------------------------------------------------------------
+
+
+async def test_without_targets_a_value_that_can_move_them_is_refused_and_nothing_is_recorded(
+        cut_phase, clock, model, outbox):
+    """Fail closed (CLAUDE.md: targets change only after the tap): with no
+    targets row to compute from, a target-moving value never applies."""
+    cut_phase.db.execute("DELETE FROM targets")
+    before = state(cut_phase)
+
+    for key, value in (("maintenance_estimate_kcal", 2400), ("cut_level", "conservative"),
+                       ("run_kcal_discount", 0.5), ("fat_g_per_kg_start", 0.7)):
+        result = await record(cut_phase, model, clock, key, value)
+        assert result.is_error and "targets" in result.content["error"], (key, result.content)
+
+    assert state(cut_phase) == before and not [m for m in outbox.sent if m.buttons]
+    other = await record(cut_phase, model, clock, "block_weeks", 6)  # moves no targets: still applies
+    assert other.content["updated"] == {"block_weeks": 6}
+
+
+async def test_a_goal_set_mid_cut_drives_the_deficit_and_a_level_set_later_decides_again(
+        cut_phase, api, clock, model, outbox):
+    """Wed 18 Nov, trend 79.5 kg: 75 kg by 13 Jan (8 weeks) needs 4.5 x 7500 /
+    56 = 603 -> 600 kcal a day; the moderate level (750) is cleared, so 2536 -
+    600 = 1936 a day, target rate -0.56 kg/week, band -0.78 to -0.34. Then
+    conservative: the level decides again, 500 (2036 a day)."""
+    goal = {"weight_kg": 75, "date": "2027-01-13"}
+    result = await record(cut_phase, model, clock, "goal", goal)
+
+    proposal = result.content["proposal"]
+    assert proposal["new_values"] == {"goal": goal, "cut_level": None, "deficit_kcal": 600}
+    card = card_of(outbox, proposal["id"])
+    assert "Cut level: moderate → none" in card.text
+    assert "Average daily target: 1,786 → 1,936 kcal" in card.text
+    await cut_phase.on_button("approve_proposal", proposal["id"], at("2026-11-18", 13))
+    assert phases.setup_value(cut_phase, "cut_level") is None
+    assert round(phases.targets(cut_phase, WED.date())["surplus_kcal"]) == -600
+    assert phases.params(cut_phase)["weight_band_kg_per_week"][0]["low"] == -0.78
+
+    level = await record(cut_phase, model, clock, "cut_level", "conservative", at("2026-11-18", 14))
+
+    assert level.content["proposal"]["new_values"] == {"cut_level": "conservative", "deficit_kcal": 500}
+    await cut_phase.on_button("approve_proposal", level.content["proposal"]["id"], at("2026-11-18", 15))
+    assert round(phases.targets(cut_phase, WED.date())["surplus_kcal"]) == -500
+    assert phases.setup_value(cut_phase, "goal") == goal

@@ -255,7 +255,7 @@ def advice_lines(result: dict[str, Any]) -> str:
 
 def options_lines(result: dict[str, Any]) -> list[str]:
     """Why a proposal can't apply (only arithmetic blocks the user's own) and what would fit."""
-    lines = [f"- {d['text']}" for d in result["guardrail"]["details"] if d["violation"] in proposals.HARD]
+    lines = [f"- {d['text']}" for d in result["guardrail"]["details"] if d["violation"] in proposals.BLOCKS_USER_REQUESTS]
     if result.get("options"):
         lines.append("What would fit:")
         lines += [f"- {o['text']}" for o in result["options"]]

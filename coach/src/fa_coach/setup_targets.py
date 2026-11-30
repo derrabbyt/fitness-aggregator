@@ -2,8 +2,8 @@
 number is code's; nothing here stores anything except `apply`, which runs
 only inside an approval (`proposals.approve`, after the user's tap).
 
-- `with_values(setup, flat)`: a setup (nested, as stored) with `flat` values
-  (`phases.flat_setup` keys) in place.
+- `MOVES_TARGETS`, `can_move(values)`: the setup values that can move targets
+  (the one definition; a change of one goes through a card).
 - `compute(coach, phase, current, setup, today)`: the targets row `setup`
   gives in place of the phase's setup, from `current` (the targets in force):
   the start formula's part moves, approved calorie changes on top stay.
@@ -28,7 +28,6 @@ only inside an approval (`proposals.approve`, after the user's tap).
 """
 
 import datetime
-import json
 from typing import TYPE_CHECKING, Any
 
 from . import phases
@@ -37,7 +36,6 @@ if TYPE_CHECKING:
     from .core import Coach
 
 Date = datetime.date
-DAY = datetime.timedelta(days=1)
 
 LABELS = {
     "starting_calories_kcal": ("Starting calories", " kcal"),
@@ -60,14 +58,18 @@ LABELS = {
 }
 
 
-def with_values(setup: dict[str, Any], flat: dict[str, Any]) -> dict[str, Any]:
-    out = json.loads(json.dumps(setup))
-    for key, value in flat.items():
-        if key.startswith("logistics."):
-            out.setdefault("logistics", {})[key.split(".", 1)[1]] = value
-        else:
-            out[key] = value
-    return out
+# The setup values that can move targets (`compute` reads them): a change of one goes through a
+# card and the user's tap, never directly (CLAUDE.md). The one list: the tool description, the
+# web's "Propose" and the docs point here. The step goal moves no stored number (only where 0 is
+# shown), so it isn't one.
+MOVES_TARGETS = ("maintenance_estimate_kcal", "maintenance_includes_activity", "starting_calories_kcal",
+                 "week1_increase_kcal", "starting_trend_weight_kg", "fat_g_per_kg_start",
+                 *phases.CALIBRATION_KEYS, "cut_level", "goal", "deficit_kcal")
+
+
+def can_move(values: dict[str, Any]) -> bool:
+    """Whether any of `values` (flat keys) can move targets."""
+    return any(k in MOVES_TARGETS for k in values)
 
 
 def _base(setup: dict[str, Any], activity: float) -> float:
@@ -83,27 +85,13 @@ def _start_surplus(p: dict[str, Any], setup: dict[str, Any], activity: float) ->
     return start.get("surplus_kcal", -start.get("deficit_kcal", 0))
 
 
-def _activity_shift(coach: "Coach", old_p: dict[str, Any], new_p: dict[str, Any], today: Date) -> float:
-    """How much the expected counted activity a day moves with new calibration values."""
-    if all(old_p["activity"][k] == new_p["activity"][k] for k in phases.CALIBRATION_KEYS):
-        return 0.0
-    from .features import training_plan  # features import this module
-
-    window = [today - n * DAY for n in range(1, phases.ACTIVITY_DAYS + 1)]
-
-    def avg(p: dict[str, Any]) -> float:
-        return sum(training_plan.counted_activity_on(coach, d, p["activity"])["kcal"] for d in window) / len(window)
-
-    return avg(new_p) - avg(old_p)
-
-
 def compute(coach: "Coach", phase: dict[str, Any], current: dict[str, Any], setup: dict[str, Any],
             today: Date) -> dict[str, Any]:
     old_setup = phase["setup"]
     old_p = phases.params_for(coach.skills, phase["phase_id"], old_setup)
     new_p = phases.params_for(coach.skills, phase["phase_id"], setup)
     activity = current["avg_activity_kcal"]
-    new_activity = activity + _activity_shift(coach, old_p, new_p, today)
+    new_activity = activity + phases.calibration_shift(coach, old_p["activity"], new_p["activity"], today)
     base = current["base_maintenance_kcal"] + _base(setup, new_activity) - _base(old_setup, activity)
     surplus = current["surplus_kcal"] + _start_surplus(new_p, setup, activity) - _start_surplus(old_p, old_setup, activity)
     average = (current["avg_daily_target_kcal"] + (base - current["base_maintenance_kcal"])
@@ -119,7 +107,7 @@ def compute(coach: "Coach", phase: dict[str, Any], current: dict[str, Any], setu
     return {"targets": targets, "params": new_p, "weight": weight}
 
 
-def _shape(t: dict[str, Any]) -> tuple:
+def _compared(t: dict[str, Any]) -> tuple:
     k = t["step_kcal_per_step"]
     return (round(t["base_maintenance_kcal"]), round(t["surplus_kcal"]), round(t["avg_activity_kcal"]),
             round(t["avg_daily_target_kcal"]), round(t["maintenance_estimate_kcal"]),
@@ -130,7 +118,7 @@ def moved(coach: "Coach", phase: dict[str, Any], current: dict[str, Any], new: d
     p = phases.params_for(coach.skills, phase["phase_id"], phase["setup"])
     now = {**current, "mfp_goal": phases.mfp_goal_for(p, current["base_maintenance_kcal"], current["surplus_kcal"],
                                                       phases.macro_reference_weight(coach, phase, today))}
-    return _shape(now) != _shape(new)
+    return _compared(now) != _compared(new)
 
 
 def apply(coach: "Coach", phase: dict[str, Any], proposal: dict[str, Any], current: dict[str, Any], today: Date,
@@ -139,9 +127,9 @@ def apply(coach: "Coach", phase: dict[str, Any], proposal: dict[str, Any], curre
     values = proposal["new_values"]
     flat = phases.flat_setup(phase["setup"])
     before = {k: flat.get(k) for k in values}
-    setup = with_values(phase["setup"], values)
+    setup = phases.with_setup_values(phase["setup"], values)
     new = compute(coach, phase, current, setup, today)["targets"]
-    coach.db.execute("UPDATE phases SET setup = ? WHERE id = ?", (json.dumps(setup), phase["id"]))
+    phases.store_setup(coach, phase["id"], setup)
     phases.record_setup_change(coach, phase["id"], values, valid_from=today, source=phases.SETUP_CHANGE_SOURCE,
                                now=now, ref=proposal["id"])
     was, average = round(current["avg_daily_target_kcal"]), round(new["avg_daily_target_kcal"])

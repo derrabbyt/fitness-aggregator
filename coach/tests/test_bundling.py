@@ -26,20 +26,23 @@ async def test_non_urgent_items_wait_for_the_evening_and_go_out_as_one_message(p
     model.script(reply_json(message("PR: bench 82.5 × 5.")))
 
     # n1 is the first session after a break; n2 beats 80 x 5 (a PR). At noon the
-    # baseline photo set (due on the start date) is also still open.
+    # baseline photo set (due on the start date) is also still open: overdue, so
+    # its reminder goes out right away.
     await lifted(phase, api, clock, "2026-11-12", session("n1", "2026-11-10", bench(80)),
                  session("n2", "2026-11-12", bench(82.5)))
     clock.current = at("2026-11-12", 18)
     await phase.run_due_jobs()
-    assert outbox.sent == []  # held for the evening
+    [photos] = outbox.sent  # the PR is held for the evening
+    assert photos.text.startswith("📏 Check-in day.")
+    outbox.clear()
 
     clock.current = evening("2026-11-12")  # nothing logged today: the missing-log reminder joins
     await phase.run_due_jobs()
 
     [bundle] = outbox.sent
     assert bundle.buttons == ()
-    assert bundle.text.startswith("PR: bench 82.5 × 5.\n\n📏 Check-in day.")
-    assert bundle.text.endswith("\n\nEvening check: today's food, weight and steps are not in MyFitnessPal yet.")
+    assert bundle.text == ("PR: bench 82.5 × 5.\n\n"
+                           "Evening check: today's food, weight and steps are not in MyFitnessPal yet.")
 
     clock.current = at("2026-11-12", 22)
     await phase.run_due_jobs()
@@ -48,8 +51,8 @@ async def test_non_urgent_items_wait_for_the_evening_and_go_out_as_one_message(p
 
 async def test_an_item_after_the_days_bundle_waits_for_the_next_evening(phase, api, clock, model, outbox):
     clock.current = evening("2026-11-12")
-    await phase.run_due_jobs()  # the photo and missing-log reminders
-    assert len(outbox.sent) == 1
+    await phase.run_due_jobs()  # the overdue photo reminder (right away), the missing-log reminder (the bundle)
+    assert len(outbox.sent) == 2
     outbox.clear()
 
     model.script(reply_json(message("PR: bench 82.5 × 5.")))
@@ -106,8 +109,40 @@ async def test_a_day_question_found_by_a_sync_goes_out_right_away_while_the_bund
     await lifted(phase, api, clock, "2026-11-12", session("n1", "2026-11-10", bench(80)),
                  session("n2", "2026-11-12", bench(82.5)))
 
-    [question] = outbox.sent  # the PR and the photo reminder wait for the evening
+    [question] = day_questions(outbox)  # (the overdue photo reminder went out too)
     assert question.text.startswith("Yesterday: 158 kcal") and question.buttons
+    assert not [m for m in outbox.sent if m.text.startswith("PR:")]  # the PR waits for the evening
+
+
+def day_questions(outbox) -> list:
+    return [m for m in outbox.sent if (m.ref or "").startswith("day-question:")]
+
+
+async def test_a_day_question_a_night_sync_finds_waits_until_eight(phase, api, clock, model, outbox):
+    """Quiet hours (22:00-08:00) for what the coach finds on its own; a card
+    answering the user is never held."""
+    for day, kcal in (("2026-11-09", 2300), ("2026-11-10", 2300), ("2026-11-11", 158)):
+        logged(api, day, kcal)
+    clock.current = at("2026-11-12", 23)
+
+    await phase.sync()
+    await phase.run_due_jobs(at("2026-11-13", 7))
+    assert day_questions(outbox) == []
+
+    await phase.run_due_jobs(at("2026-11-13", 8))
+    [question] = day_questions(outbox)
+    assert question.text.startswith("Wed 11 Nov: 158 kcal") and question.buttons
+    await phase.run_due_jobs(at("2026-11-13", 9))
+    assert len(day_questions(outbox)) == 1
+
+
+async def test_a_card_answering_the_user_at_night_goes_out_right_away(phase, clock, model, outbox):
+    clock.current = at("2026-11-16", 23)
+    model.script(tool_call("record_setup_value", key="maintenance_estimate_kcal", value=2400), reply("Card sent."))
+
+    await phase.on_message("my maintenance is 2400")
+
+    assert [m for m in outbox.sent if m.buttons] and outbox.texts[-1] == "Card sent."
 
 
 async def test_the_evening_day_question_goes_out_however_many_messages_went_before(phase, api, clock, model, outbox):

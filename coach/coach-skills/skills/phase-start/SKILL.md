@@ -20,7 +20,8 @@ the input:
 - `exercises`: every exercise in the Hevy history (`exercise_id`, `title`, Hevy type,
   sessions, `classification`: `counts`, `excluded` or null = not classified yet);
   `plan_exercise_lists`: the exercise lists of the saved training plan.
-- `limits`: ranges for the values; `previous_phase_setup`: values of the last phase.
+- `limits`: the sensible ranges for the values (advice, never a limit: PS-ADVICE);
+  `previous_phase_setup`: values of the last phase.
 
 The aim is a preview in one or two messages, not a quiz: suggest everything at once, let
 the user say "yes" or change what they want.
@@ -75,8 +76,9 @@ the user say "yes" or change what they want.
    target rate and band, the goal's needs and code's warning (the result's `cut`). Don't
    repeat or compute any of these numbers; reply with one short line
    (e.g. what the first weeks look like, per the phase skill) or nothing. A cut's `warning`
-   (aggressive, or a goal past moderate or capped) is worth one plain sentence; the user's
-   level stands unless they change it. If `start_phase` returns `previewed: false`,
+   (aggressive, or a goal past moderate or past the cut's maximum) and the preview's
+   `advice` (values outside their sensible ranges, on the card too) are worth one plain
+   sentence; the user's values stand unless they change them. If `start_phase` returns `previewed: false`,
    protein and fat leave no room for carbs: say so in one line, offer its `options` (e.g. a
    smaller deficit or a level that fits, fat at its floor), record the user's choice and
    call `start_phase` again.
@@ -108,12 +110,13 @@ the user say "yes" or change what they want.
   recorded as they said it. When asked how activity is treated, explain `activity.how` in
   plain words (coach-core, "How code computes"): the number is all-in, code takes the
   counted sessions off for the base and adds each day's sessions back.
-- **PS-ADVICE** – An aggressive level, a goal that needs a steep rate, a calibration value
-  you find odd: say in one line what you'd advise, then record what the user wants. At
-  setup the tool still checks `limits` (fat, week-1 increase) and the setup schema: a value
-  it rejects gets one line on what's wrong and the nearest value that fits as your
-  suggestion. After the start any value can be asked for, with the range as advice on the
-  card (PS-CHANGE-MIDWAY).
+- **PS-ADVICE** – An aggressive level, a goal that needs a steep rate, a value outside
+  `limits`, a calibration value you find odd: say in one line what you'd advise, then
+  record what the user wants. The tool records a value outside its sensible range with
+  `advice` (say it in one line) and the preview lists it; it never refuses one. It refuses
+  only what the math can't use (the wrong type, 0 or less where a positive number is
+  needed, a negative discount): one line on what's wrong and a value that works as your
+  suggestion. After the start any value can be asked for the same way (PS-CHANGE-MIDWAY).
 - **PS-LIVE-READS** – The live MyFitnessPal and Hevy reads (`fitness_get_*`,
   `fitness_search_food`, `hevy_*`) are for looking things up when the user asks or a value
   needs checking ("what did I eat last Sunday?", "what did I bench last week?"). They change
@@ -122,7 +125,9 @@ the user say "yes" or change what they want.
 - **PS-CHANGE-MIDWAY** – Nothing is final: after the start, `record_setup_value` changes any
   value from today, and `classify_exercises` flips an exercise any time. A value that
   doesn't move targets (logistics, photos, time goal, waist, step goal, block weeks, end
-  date) applies at once. One that does (start values, calibration, fat, week-1 increase, a
-  cut's level or goal) becomes a card with old → new targets that applies only on the
-  user's tap: say it's waiting for the tap. Earlier days keep the values they had. Say this
+  date) applies at once. One that can (the tool's description lists them: start values,
+  calibration, fat, week-1 increase, a cut's level or goal) becomes a card with old → new
+  targets that applies only on the user's tap: say it's waiting for the tap. A value
+  outside its sensible range is never refused (PS-ADVICE). Earlier days keep the values
+  they had. Say this
   when the user hesitates over a number: they can start and adjust.

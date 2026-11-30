@@ -15,9 +15,11 @@
   unpumped); sent once per due date, unless the value already came in. A
   missed evening (coach down, no evening time set) is reminded once from
   `REMINDER_TIME` on the due day, or later in the same period. The baseline
-  photo set is due on the start date and reminded that day. Reminders go
-  into the evening bundle (`messaging.bundle`; right away without an
-  evening time).
+  photo set is due on the start date and reminded that day. Tomorrow's
+  reminder goes into the evening bundle (`messaging.bundle`; right away
+  without an evening time); one due today or missed goes out right away
+  (`messaging.send`: the protocol asks for the morning, the evening is too
+  late).
 - Photos sent to the chat are stored under the coach's state directory as
   `photos/<date>/<n>.jpg`, one set per day, and acknowledged. Waist values
   ("waist 84.5", or a bare "84.5" while a waist reminder is open) are stored
@@ -41,6 +43,7 @@ if TYPE_CHECKING:
 
 Date = datetime.date
 KINDS = ("waist", "photos")
+REMINDER_KIND = "measurement-reminder"
 REMINDER_TIME = datetime.time(7, 0)  # assumption: a missed evening reminder goes out the due morning, before breakfast
 
 PHOTOS_DIR = "photos"
@@ -106,11 +109,15 @@ async def remind(coach: "Coach", now: datetime.datetime) -> None:
     open_ = [(kind, due) for kind, due in sorted(latest.items(), key=lambda kv: KINDS.index(kv[0]))
              if not received_since(coach, kind, due)
              and (due > today.isoformat() or now.time() >= REMINDER_TIME)]
-    # Non-urgent: into the evening bundle (right after this job from the evening time).
     asked = [(kind, due) for kind, due in open_
              if coach.db.once(f"measurement-reminder:{phase['id']}:{kind}:{due}", now)]
-    if asked:
-        messaging.bundle(coach, today, _reminder_text(asked, today), now, kind="measurement-reminder")
+    if not asked:
+        return
+    text = _reminder_text(asked, today)
+    if any(due <= today.isoformat() for _, due in asked):  # due today or missed: now, the protocol is a morning one
+        messaging.send(coach, text, now, kind=REMINDER_KIND)
+    else:  # tomorrow's: into the evening bundle (right after this job from the evening time)
+        messaging.bundle(coach, today, text, now, kind=REMINDER_KIND)
 
 
 def received_since(coach: "Coach", kind: str, day: str) -> bool:

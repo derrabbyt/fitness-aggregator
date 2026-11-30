@@ -40,3 +40,7 @@
   although the photo protocol asks for the morning.
 
 Spec: `.scratch/coach-control/spec.md`.
+
+**Review fixes (later, on coach-control), the open questions:** quiet hours 22:00-08:00 for day
+questions a sync finds (job `day-questions` sends them at 08:00); a measurement reminder due today or
+missed goes out right away (tomorrow's stays in the bundle).

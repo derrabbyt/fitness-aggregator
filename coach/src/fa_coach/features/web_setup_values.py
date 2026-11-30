@@ -3,13 +3,14 @@ ticket 09), part `values` of `setup/phase-targets`.
 
 Every value the phase was set up with can change any time from the web, as
 in chat: `setup/phase-value {key, value}` runs `record_setup_value`, so one
-that moves targets (maintenance, starting calories or weight, fat, the
-week-1 increase, a cut's level) becomes its card in Telegram and the page
-answers "sent to Telegram for your tap"; the others (time goal, training
-block, photos, a cut's end date) apply from today. Calibration has its own
-section (Activity values), logistics theirs (Messaging), the step goal its
-row. A cut's goal is shown but changed in chat (a weight or body fat and a
-date). Each value with a change since the phase start shows its undo
+that can move targets (`setup_targets.MOVES_TARGETS`) becomes its card in
+Telegram and the page answers "sent to Telegram for your tap"; the others
+(time goal, training block, photos, a cut's end date) apply from today. A
+value outside its sensible range is the user's call: the answer carries the
+coach's advice. Calibration has its own section (Activity values), logistics
+theirs (Messaging), the step goal its row. A cut's goal (kind `goal`) is
+{weight_kg, date}, {body_fat_pct, date} or null, as in chat. Each value with
+a change since the phase start shows its undo
 (`setup/revert`, `setup_undo.undo_of`); open cards of setup changes are
 listed as `pending`.
 """
@@ -26,10 +27,6 @@ KEYS = {"maintenance_estimate_kcal": 10, "maintenance_includes_activity": None, 
         "week1_increase_kcal": 10, "starting_trend_weight_kg": 0.1, "fat_g_per_kg_start": 0.05,
         "cut_level": None, "goal": None, "end_date": None, "time_goal_weeks": 1, "block_weeks": 1,
         "photos_enabled": None}
-# Values that can move targets: the page offers "Propose" (the answer says whether a card went out).
-MOVES = ("maintenance_estimate_kcal", "maintenance_includes_activity", "starting_calories_kcal",
-         "week1_increase_kcal", "starting_trend_weight_kg", "fat_g_per_kg_start", "cut_level", "goal")
-READ_ONLY = {"goal": "goal can't be changed here: tell the coach in Telegram."}
 
 
 @registry.view_part("setup/phase-targets", "values", schema="web_setup_values", order=10)
@@ -53,8 +50,6 @@ async def set_value(coach, body: dict[str, Any], now: datetime.datetime) -> dict
     Phase & targets view)}."""
     web_setup.require_editable(coach)
     key = views.field(body, "key")
-    if key in READ_ONLY:
-        raise views.WebError(400, READ_ONLY[key])
     if key not in _keys(coach, phases.active(coach)):
         raise views.WebError(400, f"{key!r} isn't a phase value here.")
     outcome = await web_setup.record(coach, key, views.field(body, "value"), now)
@@ -86,22 +81,23 @@ def _item(coach, phase: dict[str, Any], key: str, editable: bool) -> dict[str, A
     unit = setup_targets.LABELS.get(key, ("", ""))[1].strip()
     item: dict[str, Any] = {"key": key, "label": setup_targets.label(key), "kind": _kind(key, rule), "value": value,
                             "text": setup_targets.value_text(key, value), "unit": unit}
-    if item["kind"] == "number":
-        for name, field in (("min", "minimum"), ("max", "maximum")):
-            if field in rule:
-                item[name] = rule[field]
+    if item["kind"] == "number":  # the hard limits only: a sensible range is advice in the answer
+        for name, fields in (("min", ("minimum", "exclusiveMinimum")), ("max", ("maximum",))):
+            limit = next((rule[f] for f in fields if f in rule), None)
+            if limit is not None:
+                item[name] = limit
         item["step"] = KEYS[key]
     if item["kind"] == "choice":
-        item["options"] = list(rule["enum"])
-    item["moves_targets"] = key in MOVES
-    item["editable"] = editable and key not in READ_ONLY
+        item["options"] = [o for o in rule["enum"] if o is not None]
+    item["moves_targets"] = key in setup_targets.MOVES_TARGETS  # the page offers "Propose"
+    item["editable"] = editable
     item["undo"] = setup_undo.undo_of(coach, key, phase)
     return item
 
 
 def _kind(key: str, rule: dict[str, Any]) -> str:
-    if key in READ_ONLY:
-        return "text"
+    if key == "goal":  # a cut's goal: a weight or a body fat, and a date
+        return "goal"
     if "enum" in rule:
         return "choice"
     types = rule.get("type")

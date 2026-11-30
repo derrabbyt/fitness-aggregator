@@ -9,12 +9,12 @@
   "$defs": {
     "value": {
       "type": "object",
-      "required": ["value", "min", "max"],
+      "required": ["value", "min"],
       "additionalProperties": false,
       "properties": {
         "value": { "type": ["number", "null"] },
         "min": { "type": "number" },
-        "max": { "type": "number" },
+        "max": { "type": "number", "description": "Only a hard limit; a sensible range is advice, never a limit." },
         "min_exclusive": { "type": "boolean" }
       }
     }

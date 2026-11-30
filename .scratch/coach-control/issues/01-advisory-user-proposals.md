@@ -58,3 +58,8 @@ Spec: `.scratch/coach-control/spec.md`.
   blocked; the web schema is unchanged (description only).
 - Skills: minimal edits only (coach-chat CC-REQUEST / CC-COUNTER, phase-start PS-PREVIEW, TOOLS.md);
   ticket 04 rewrites CC-REQUEST.
+
+**Review fixes (later, on coach-control):** the setup ranges are advice everywhere now, not only on a
+user proposal: `run_kcal_discount: 1.5` from chat or the web is again a card with the range as advice
+(`setup_advice.py`; ticket 09's refusal of it is gone). `HARD` is `BLOCKS_USER_REQUESTS`, `_TYPE`
+`STORED_TYPE`.

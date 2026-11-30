@@ -184,3 +184,32 @@ async def test_the_web_reverts_a_setup_change_like_chat(phase, clock, model):
 
     assert (result["reverted"], result["back_to"]) == (False, True)
     assert phases.params(phase)["measurements"]["photos_enabled"] is True
+
+
+async def test_reverting_an_earlier_change_goes_back_from_today_and_keeps_the_days_it_covered(phase, clock, model):
+    clock.current = at("2026-11-16", 20)
+    await said(phase, model, "remind me at 21:15",
+               ("record_setup_value", {"key": "logistics.evening_reminder_time", "value": "21:15"}))
+    clock.current = at("2026-11-18", 9)
+
+    [undone] = await said(phase, model, "keep the old reminder time",
+                          ("revert_setup_value", {"key": "logistics.evening_reminder_time"}))
+
+    assert (undone.content["reverted"], undone.content["back_to"]) == ("21:15", "20:30")
+    assert phases.setup_value(phase, "logistics.evening_reminder_time") == "20:30"
+    evening = {day: phases.params_on(phase, D(2026, 11, day))["messaging"]["evening_reminder_time"]
+               for day in (15, 16, 17, 18)}
+    assert evening == {15: "20:30", 16: "21:15", 17: "21:15", 18: "20:30"}
+
+
+async def test_reverting_an_earlier_change_with_no_value_before_goes_back_to_the_default_from_today(
+        phase, clock, model):
+    clock.current = at("2026-11-16", 20)
+    await said(phase, model, "6-week blocks", ("record_setup_value", {"key": "block_weeks", "value": 6}))
+    clock.current = at("2026-11-18", 9)
+
+    [undone] = await said(phase, model, "5 weeks after all", ("revert_setup_value", {"key": "block_weeks"}))
+
+    assert not undone.is_error and undone.content["back_to"] == 5  # the phase's default
+    assert phases.params_on(phase, D(2026, 11, 17))["reviews"]["block_weeks"] == 6
+    assert phases.params_on(phase, D(2026, 11, 18))["reviews"]["block_weeks"] == 5

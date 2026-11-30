@@ -40,3 +40,9 @@ Tests: `coach/tests/test_undo.py`.
   if the tap writes its `setup_changes` row with source `setup_value`, give it
   the proposal id as `ref` so the revert doesn't delete it directly.
 - `TOOLS.md` lists both new tools; the skills prose (CC-UNDO) is left to 04.
+
+**Review fixes (later, on coach-control):** a revert goes back from today: a direct change made today is
+removed, an earlier one gets a new row from today (the days it covered keep it). A change with no earlier
+value goes back to the phase default (a card when it came with new targets, with every value of that
+change, e.g. a cut's goal and the level it cleared). History reads/writes go through `phases.py`
+(`setup_history`, `delete_setup_change`, `store_setup`, `with_setup_values`).

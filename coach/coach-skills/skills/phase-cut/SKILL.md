@@ -14,8 +14,10 @@ are keys in this phase's `params.yaml` (or `coach-core/params.yaml`); read their
 - **CUT-START** – The user picks a level (`cut_level`: conservative, moderate, aggressive;
   deficits in `cut.levels_kcal`, `cut.default_level` is the default) or gives a `goal` (a
   goal weight, or a goal body fat with their current estimate, and a date). From a goal code
-  derives the rate and the deficit it needs, caps it at `cut.max_deficit_kcal` and suggests
-  the level. With both, the level decides and the goal is shown against it.
+  derives the rate and the deficit it needs and suggests the level. A goal that needs more
+  than `cut.max_deficit_kcal` keeps its deficit: past the maximum is advice (on the card,
+  with when the goal is reached at the maximum), never a cap. With both, the level decides
+  and the goal is shown against it.
   Start kcal = the maintenance estimate minus the deficit (setup `deficit_kcal`, code's).
 - **CUT-WARN** – Past `cut.warn_above_kcal` (aggressive, or a goal that needs more than
   moderate) code adds a warning: aggressive deficits are for experienced dieters; hunger and
@@ -26,8 +28,9 @@ are keys in this phase's `params.yaml` (or `coach-core/params.yaml`); read their
   end early (`request_phase_end`) or keep going past the end card. A new level or goal
   ("soften it to conservative", "goal now the end of March") also goes through
   `record_setup_value`: code recomputes the deficit and the band from today and sends a card
-  with old → new targets; it applies on the user's tap. With a level set, the level decides
-  the deficit and a new goal is shown against it; to follow the goal, change the level. A
+  with old → new targets; it applies on the user's tap. The latest thing the user said
+  wins: a new goal clears the level and drives the deficit; a level given later decides
+  again, the goal shown against it. A
   plain calorie change ("take off less") is a calorie request (coach-chat CC-REQUEST). Any
   of these is the user's call, whatever the band or the guardrails say: your view is one
   line of advice.

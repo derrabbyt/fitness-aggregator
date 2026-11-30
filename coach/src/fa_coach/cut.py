@@ -1,9 +1,10 @@
 """The cut's numbers (skill phase-cut, params `cut`), computed by code.
 
 - `plan(p, setup)`: the deficit from the setup's `cut_level`, or from its
-  `goal` (the rate it needs, capped at `cut.max_deficit_kcal`, with the level
-  it suggests), the target rate (deficit x 7 / kcal_per_kg, negative) and the
-  band (target x (1 +- `cut.band_tolerance`)), plus a warning past
+  `goal` (the rate it needs, with the level it suggests; above
+  `cut.max_deficit_kcal` it is the user's call: `above_max`, advice in
+  `setup_advice`, and the warning says when the goal is reached at the
+  max), the target rate (deficit x 7 / kcal_per_kg, negative) and the band (target x (1 +- `cut.band_tolerance`)), plus a warning past
   `cut.warn_above_kcal`. Raises ValueError for a goal that can't be planned.
   Phase start stores the deficit in the setup (`deficit_kcal`) and shows the
   plan on the preview card.
@@ -60,10 +61,9 @@ def plan(p: dict[str, Any], setup: dict[str, Any]) -> dict[str, Any]:
         level, source = cfg["default_level"], "level"
         deficit = cfg["levels_kcal"][level]
     warnings = []
-    if goal is not None and goal["capped"]:
-        warnings.append(f"The goal needs about {goal['needed_deficit_kcal']:,} kcal a day below maintenance; "
-                        f"the cut is capped at {cfg['max_deficit_kcal']:,}, so at the cap it takes until about "
-                        f"{goal['date_at_cap']}.")
+    if goal is not None and goal["above_max"]:  # the user's goal: advice (setup_advice), never a cap
+        warnings.append(f"At the cut's maximum of {cfg['max_deficit_kcal']:,} kcal a day the goal would take until "
+                        f"about {goal['date_at_max']}.")
     if deficit > cfg["warn_above_kcal"]:
         warnings.append(f"{deficit:,} kcal a day is an aggressive deficit, meant for experienced dieters: hunger "
                         f"and adherence get hard. A moderate {cfg['levels_kcal']['moderate']:,} is the default.")
@@ -74,7 +74,7 @@ def plan(p: dict[str, Any], setup: dict[str, Any]) -> dict[str, Any]:
 def _goal(p: dict[str, Any], setup: dict[str, Any]) -> dict[str, Any]:
     """What the goal needs: the goal weight (from a body-fat goal: the same
     lean mass at the goal body fat), the rate to reach it by its date, the
-    deficit for that rate (capped) and the level it suggests."""
+    deficit for that rate and the level it suggests."""
     g, cfg = setup["goal"], p["cut"]
     weight = setup["starting_trend_weight_kg"]
     start = datetime.date.fromisoformat(setup["start_date"])
@@ -93,9 +93,9 @@ def _goal(p: dict[str, Any], setup: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"the goal weight {goal_weight:.1f} kg isn't below the starting trend weight {weight} kg")
     rate = loss / weeks
     needed = round(rate * p["maintenance_estimate"]["kcal_per_kg"] / 7 / 10) * 10
-    deficit = min(needed, cfg["max_deficit_kcal"])
-    at_cap = start + datetime.timedelta(days=round(loss * p["maintenance_estimate"]["kcal_per_kg"] / deficit))
+    at_max = start + datetime.timedelta(days=round(loss * p["maintenance_estimate"]["kcal_per_kg"]
+                                                   / cfg["max_deficit_kcal"]))
     return {"goal_weight_kg": round(goal_weight, 1), "date": by.isoformat(), "weeks": round(weeks, 1),
-            "needed_rate_kg_per_week": round(-rate, 2), "needed_deficit_kcal": needed, "deficit_kcal": deficit,
-            "capped": needed > cfg["max_deficit_kcal"], "date_at_cap": at_cap.isoformat(),
+            "needed_rate_kg_per_week": round(-rate, 2), "needed_deficit_kcal": needed, "deficit_kcal": needed,
+            "above_max": needed > cfg["max_deficit_kcal"], "date_at_max": at_max.isoformat(),
             "suggested_level": suggested_level(p, needed)}
