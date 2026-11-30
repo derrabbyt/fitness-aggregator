@@ -8,19 +8,29 @@ and is read at runtime by `fa_coach/skills.py`. `tools/validate.py` runs as part
 **Split of responsibility (SPEC: Implementation approach)**
 
 - **Code** syncs MyFitnessPal into the database, computes every number (the *facts*), runs
-  the scheduler and Telegram buttons, and enforces guardrails in `propose_change`.
+  the scheduler and Telegram buttons, and enforces guardrails in `propose_change`: hard on
+  the coach's own weekly decisions, advice on the user's own requests (only arithmetic,
+  carbs ≥ 0, stops those).
 - **Skills** make the decisions and do all interpretation and writing.
-- **The model never calculates.** It reads facts and returns structured output. (Only exception: the kcal of a reported session code can't estimate, stored as `model_estimate`.)
+- **The user is in control** (coach-core CORE-USER-DECIDES): the coach never refuses their
+  request; it advises, then sends a card for anything that moves targets or acts directly.
+  Every recorded value can change any time, and anything recorded can be undone in chat
+  (coach-chat CC-UNDO).
+- **The model never calculates.** It reads facts and returns structured output. Where code
+  has no number it may estimate one, labelled as its own: the kcal of a reported session
+  code can't estimate (stored as `model_estimate`), a setup value on "you choose"
+  (CC-YOU-CHOOSE, PS-YOU-CHOOSE), the maintenance it proposes from code's back-calculation
+  (PS-MAINTENANCE). Targets and guardrails stay code's.
 
 ```
 coach-skills/
 ├── README.md                 this file
 ├── skills/                   one folder per skill, each with SKILL.md
-│   ├── coach-core/           always loaded; hard rules; params.yaml (phase-independent numbers)
+│   ├── coach-core/           always loaded; hard rules, how code computes; params.yaml (phase-independent numbers)
 │   ├── phase-reverse-bulk/   active phase: A–E table; params.yaml
 │   ├── phase-cut/            cut / mini-cut: level or goal → deficit, band ± `cut.band_tolerance`; params.yaml
 │   ├── phase-maintenance/    hold weight: flat band, drift → small step; params.yaml
-│   ├── phase-start/          "start reverse" command → setup → preview → confirm
+│   ├── phase-start/          "start reverse" command → every value suggested → "yes" → preview → confirm
 │   ├── weekly-decision/      facts → verdict JSON
 │   ├── weekly-report/        verdict → Telegram report
 │   ├── evening-recap/        daily, usually silent
@@ -30,7 +40,7 @@ coach-skills/
 │   ├── phase-review/         every `reviews.phase_review_every_weeks` weeks and at phase end
 │   ├── photo-review/         photo check-ins (optional)
 │   ├── context-log/          notes → tagged context notes
-│   └── coach-chat/           every free-text message in the coach chat
+│   └── coach-chat/           every free-text message in the coach chat: requests, setup values, undo, "you choose"
 ├── schemas/                  JSON Schemas (the contract) + TOOLS.md
 ├── examples/                 valid example facts + verdict
 ├── tests/                    labeled-weeks template for replay testing
@@ -66,8 +76,9 @@ MyFitnessPal goal, and the day questions ("is that all you ate?", "real or a typ
 run with or without a phase.
 
 Prompt layout per call: stable cached prefix (coach-core + phase skill + tool definitions),
-then the task skill, then a short state snapshot and the input JSON. Chat keeps only a
-short history.
+then the task skill, then a short state snapshot and the input JSON. Chat sees the last
+~20 messages from the last 3 days (every message is kept in the chat log, not shown to the
+model); phase start keeps its own turns.
 
 ## Contracts
 

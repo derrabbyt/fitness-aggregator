@@ -26,8 +26,9 @@ day). Take every number as given (CORE-NO-MATH).
    usable weeks; `base_kcal` is it with the counted activity taken off). Then propose your
    own all-in number with one line of reasoning (what skews code's: water or glycogen
    after a diet change, a short or unusual window), also when code has no value (say it's
-   rough). It's words only: if the user wants it, they say so in the chat; their number
-   always wins.
+   rough). It's words only: if the user wants it (or their own number), they say so in the
+   chat and it becomes a card with old → new targets; their number always wins. When the
+   numbers differ, say which is all-in and which is base (coach-core, "How code computes").
 5. **PR-BODY** – Waist start vs now (reported, not a trigger). With photos on: the
    body-fat estimates over the phase (`body_fat_estimates`; the user's own win), with the
    caveat that only like-for-like photo sets compare well. With `photos_compared`, the
