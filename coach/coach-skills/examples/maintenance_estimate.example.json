@@ -1,0 +1,17 @@
+{
+  "value": 2536,
+  "usable_weeks": 4,
+  "min_weeks": 3,
+  "start": "2026-10-12",
+  "end": "2026-11-08",
+  "avg_intake_kcal": 2000,
+  "weight_change_kg": -1.5,
+  "back_calculated_kcal": 2536,
+  "activity": {
+    "start": "2026-10-12",
+    "end": "2026-11-08",
+    "avg_counted_kcal": 11,
+    "base_kcal": 2525,
+    "how": "The back-calculation is all-in: it comes from what was eaten while the weight moved, so it includes every activity in its window. Base maintenance = all-in minus the window's average counted activity (Strava runs at the run discount, lifting and wrestling sessions at their kcal per session); each day's target adds that day's counted activity back. Steps are not taken off: the base is at the window's average day steps, and step kcal move each day around it."
+  }
+}

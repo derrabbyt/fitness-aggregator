@@ -62,7 +62,24 @@
     "base_kcal": 2330,
     "window_weeks": 6,
     "updated_on": "2027-01-17",
-    "excluded_weeks": []
+    "excluded_weeks": [],
+    "back_calculation": {
+      "value": 2566,
+      "usable_weeks": 6,
+      "min_weeks": 3,
+      "start": "2026-12-07",
+      "end": "2027-01-17",
+      "avg_intake_kcal": 2600,
+      "weight_change_kg": 0.16,
+      "back_calculated_kcal": 2566,
+      "activity": {
+        "start": "2026-12-07",
+        "end": "2027-01-17",
+        "avg_counted_kcal": 236,
+        "base_kcal": 2330,
+        "how": "The back-calculation is all-in: it comes from what was eaten while the weight moved, so it includes every activity in its window. Base maintenance = all-in minus the window's average counted activity (Strava runs at the run discount, lifting and wrestling sessions at their kcal per session); each day's target adds that day's counted activity back. Steps are not taken off: the base is at the window's average day steps, and step kcal move each day around it."
+      }
+    }
   },
   "lifts": [
     {

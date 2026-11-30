@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "maintenance_estimate.schema.json",
+  "title": "Maintenance back-calculation",
+  "description": "Code's raw back-calculation of maintenance and its inputs (phases.maintenance_estimate). Phase start gets it as setup.prefill.maintenance_estimate_kcal.back_calculation, the phase review as maintenance_estimate.back_calculation. The model proposes a maintenance number from it with its reasoning (e.g. early-cut water loss inflating it), also when value is null; the user confirms or overrides, and the user's value always wins. All numbers are code's.",
+  "type": "object",
+  "required": ["value", "usable_weeks", "min_weeks", "start", "end", "avg_intake_kcal", "weight_change_kg", "back_calculated_kcal", "activity"],
+  "additionalProperties": false,
+  "properties": {
+    "value": { "type": ["integer", "null"], "description": "All-in maintenance code trusts: back_calculated_kcal once usable_weeks >= min_weeks, else null (see missing)." },
+    "missing": { "type": "string", "description": "Only with value null: why code has no value." },
+    "usable_weeks": { "type": "integer", "minimum": 0, "description": "Usable weeks in a row (fully logged, enough weigh-ins, no unusable note, outside a glycogen window), the most recent run, at most six." },
+    "min_weeks": { "type": "integer", "description": "maintenance_estimate.min_window_weeks: the weeks value needs." },
+    "start": { "type": ["string", "null"], "format": "date", "description": "First day of the usable weeks (null: none)." },
+    "end": { "type": ["string", "null"], "format": "date" },
+    "avg_intake_kcal": { "type": ["integer", "null"], "description": "Average daily intake over start..end." },
+    "weight_change_kg": { "type": ["number", "null"], "description": "Last usable week's average weight minus the first's (needs two weeks)." },
+    "back_calculated_kcal": { "type": ["integer", "null"], "description": "avg_intake_kcal - weight_change_kg x kcal_per_kg / days between the first and last week: all-in maintenance, from two usable weeks on (shaky below min_weeks)." },
+    "activity": {
+      "type": "object",
+      "description": "How activity is treated: what base maintenance takes off the all-in value.",
+      "required": ["start", "end", "avg_counted_kcal", "base_kcal", "how"],
+      "additionalProperties": false,
+      "properties": {
+        "start": { "type": "string", "format": "date", "description": "The window averaged: start..end above when value is set, else the last 28 days (what phase start's preview uses)." },
+        "end": { "type": "string", "format": "date" },
+        "avg_counted_kcal": { "type": ["integer", "null"], "description": "Average counted activity a day over the window (null: see missing)." },
+        "base_kcal": { "type": ["integer", "null"], "description": "value - avg_counted_kcal: base maintenance (null without a value)." },
+        "missing": { "type": "string", "description": "Why avg_counted_kcal is null, e.g. a calibration value not recorded yet at phase start." },
+        "how": { "type": "string", "description": "Plain words on all-in vs base, counted activity and steps." }
+      }
+    }
+  }
+}

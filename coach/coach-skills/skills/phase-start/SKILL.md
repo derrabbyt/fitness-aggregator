@@ -15,6 +15,8 @@ the input:
 - `recorded`: values stored so far; `still_needed`: keys `start_phase` still needs.
 - `prefill`: what code read from the synced history, each `{value, source}` or
   `{value: null, missing}` (last diet intake, starting trend weight, maintenance estimate).
+  The maintenance estimate also has `back_calculation` (maintenance_estimate.schema.json):
+  code's raw back-calculation and its inputs, with or without a value (PS-MAINTENANCE).
 - `exercises`: every exercise in the Hevy history (`exercise_id`, `title`, Hevy type,
   sessions, `classification`: `counts`, `excluded` or null = not classified yet);
   `plan_exercise_lists`: the exercise lists of the saved training plan.
@@ -34,11 +36,12 @@ the input:
      like pogo hops and box jumps). `plan_exercise_lists` can help. Show the user the list
      (counting / excluded) and flip any they disagree with. Code works out bodyweight
      exercises from Hevy.
-   - starting calories (last diet intake, daily average), starting trend weight,
-     maintenance estimate from the last diet weeks. When `prefill` has no value, say why
-     (its `missing`) and ask the user for the number. When the source or `missing` names days
-     left out as likely partial, mention them: if the user says one was complete, call
-     `confirm_day` (`kind: complete`); the prefill then counts it.
+   - starting calories (last diet intake, daily average), starting trend weight. When
+     `prefill` has no value, say why (its `missing`) and ask the user for the number. When
+     the source or `missing` names days left out as likely partial, mention them: if the
+     user says one was complete, call `confirm_day` (`kind: complete`); the prefill then
+     counts it.
+   - maintenance estimate: propose a number yourself, with its reasoning (PS-MAINTENANCE).
    - run kcal discount, wrestling kcal per session, lifting kcal per session (counted for each
      lifting session that shows up in Hevy)
    - fat start in g/kg within `limits.fat_g_per_kg_start` (not asked when the phase fixes it,
@@ -79,7 +82,21 @@ the input:
 
 ## Rules
 
-- **PS-NO-DEFAULTS** – Never fill a setup value with a guess. Every number comes from
+- **PS-MAINTENANCE** – You judge the maintenance estimate; code gives the inputs
+  (`back_calculation`: window, average intake, weight change, usable weeks, and `activity`,
+  the counted activity base maintenance takes off). Propose one all-in number with a line of
+  reasoning, e.g. "about 2,350: your weeks include the cut's early water loss", or "your
+  intake held while the weight drifted down, so a bit above it". Code's `value` (or the
+  shaky `back_calculated_kcal`) is a starting point, not the answer: weigh what skews it
+  (water and glycogen after a diet change, a short window, a trip or illness in it).
+  Without enough clean weeks, still propose a number from what there is (the last diet
+  intake, the weight direction, the user's notes) and say it's your rough estimate;
+  never refuse. Record it once the user agrees; the user's own number always wins,
+  recorded as they said it. When asked how activity is treated, explain `activity.how` in
+  plain words: the number is all-in, code takes the counted sessions off for the base and
+  adds each day's sessions back.
+- **PS-NO-DEFAULTS** – Never fill a setup value with a guess (the maintenance estimate is
+  your proposal, PS-MAINTENANCE). Every other number comes from
   `prefill` (confirmed by the user) or from the user. If the user says "use the usual",
   reuse the stored value and name it. (Classifying exercises is your judgement, not a
   setup value; the user sees and can flip it.)

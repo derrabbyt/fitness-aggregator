@@ -44,8 +44,10 @@ Read API for features:
 - `macros(params, kcal, weight_kg)`, `macro_reference_weight(coach, phase, day)`,
   `trend_weight(coach, day)`, `phase_week(phase, day)`, `in_glycogen_window(coach, day)`.
 - `maintenance_estimate(coach, end, params)`: back-calculated from logged
-  intake and the weight trend over 3+ usable weeks; `unusable_days` are
-  the dates it leaves out.
+  intake and the weight trend over 3+ usable weeks, with its inputs (window,
+  intake, weight change, usable weeks, the activity base maintenance takes
+  off) for the model to propose a number from; `unusable_days` are the
+  dates it leaves out.
 - `on_confirmed`: hooks run once after a phase start is confirmed (the MFP
   goal is set there, features/phase_goal.py).
 
@@ -443,13 +445,31 @@ def macro_reference_weight(coach: "Coach", phase: dict[str, Any], day: Date) -> 
 # --- maintenance estimate --------------------------------------------------------
 
 
-def maintenance_estimate(coach: "Coach", end: Date, p: dict[str, Any]) -> dict[str, Any]:
+# How the back-calculation treats activity, for the model to explain (maintenance_estimate.schema.json).
+ACTIVITY_HOW = ("The back-calculation is all-in: it comes from what was eaten while the weight moved, so it "
+                "includes every activity in its window. Base maintenance = all-in minus the window's average "
+                "counted activity (Strava runs at the run discount, lifting and wrestling sessions at their kcal "
+                "per session); each day's target adds that day's counted activity back. Steps are not taken "
+                "off: the base is at the window's average day steps, and step kcal move each day around it.")
+
+
+def maintenance_estimate(coach: "Coach", end: Date, p: dict[str, Any], *,
+                         planned_from: Any = None) -> dict[str, Any]:
     """Back-calculated maintenance from the most recent run of usable weeks
     ending at or before `end` (each week fully logged with no unconfirmed
     partial day (daycheck.py), enough weigh-ins, no note marking it unusable, outside an earlier phase's glycogen window):
     average intake - weight change x kcal_per_kg / days between the first and
-    last week. Needs `maintenance_estimate.min_window_weeks` weeks; otherwise
-    `value` is None and `missing` says why."""
+    last week. `value` needs `maintenance_estimate.min_window_weeks` weeks;
+    otherwise it is None and `missing` says why.
+
+    Also its inputs (maintenance_estimate.schema.json), with any number of
+    usable weeks: the window, `usable_weeks`, `avg_intake_kcal`,
+    `weight_change_kg` and the raw `back_calculated_kcal` (from 2 weeks), and
+    `activity`: the average counted activity base maintenance takes off (over
+    the window, or the last ACTIVITY_DAYS days without a value; planned
+    wrestling counts from `planned_from`, by default the active phase's
+    start) and the base it gives. Phase start and the phase review hand
+    these to the model, which proposes a number; the user's value wins."""
     cfg = p["maintenance_estimate"]
     need = cfg["min_window_weeks"]
     first = end - HISTORY_WEEKS * 7 * DAY + DAY
@@ -472,20 +492,51 @@ def maintenance_estimate(coach: "Coach", end: Date, p: dict[str, Any]) -> dict[s
                 break
         elif run:
             break
-    if len(run) < need:
-        return {"value": None, "missing": f"needs {need} usable weeks (fully logged, at least "
-                f"{p['data']['min_weighins_per_week']} weigh-ins) in a row; the history has {len(run)}"}
     run.reverse()
-    window = [(run[0][0] + n * DAY).isoformat() for n in range((run[-1][1] - run[0][0]).days + 1)]
-    intake = statistics.fmean(days[d]["kcal"] for d in window)
+    out: dict[str, Any] = {"value": None, "usable_weeks": len(run), "min_weeks": need, "start": None, "end": None,
+                           "avg_intake_kcal": None, "weight_change_kg": None, "back_calculated_kcal": None}
+    raw = None
+    if run:
+        window = [(run[0][0] + n * DAY).isoformat() for n in range((run[-1][1] - run[0][0]).days + 1)]
+        intake = statistics.fmean(days[d]["kcal"] for d in window)
+        out.update(start=window[0], end=window[-1], avg_intake_kcal=round(intake))
+    if len(run) >= 2:
 
-    def week_avg(week: tuple[Date, Date]) -> float:
-        return statistics.fmean(w for d, w in weights.items() if week[0].isoformat() <= d <= week[1].isoformat())
+        def week_avg(week: tuple[Date, Date]) -> float:
+            return statistics.fmean(w for d, w in weights.items() if week[0].isoformat() <= d <= week[1].isoformat())
 
-    change = week_avg(run[-1]) - week_avg(run[0])
-    value = intake - change * cfg["kcal_per_kg"] / ((len(run) - 1) * 7)
-    return {"value": round(value), "weeks": len(run), "start": window[0], "end": window[-1],
-            "avg_intake_kcal": round(intake), "weight_change_kg": round(change, 2)}
+        change = week_avg(run[-1]) - week_avg(run[0])
+        raw = intake - change * cfg["kcal_per_kg"] / ((len(run) - 1) * 7)
+        out.update(weight_change_kg=round(change, 2), back_calculated_kcal=round(raw))
+    if raw is not None and len(run) >= need:
+        out["value"] = round(raw)
+        span = (run[0][0], run[-1][1])
+    else:
+        out["missing"] = (f"needs {need} usable weeks (fully logged, at least "
+                          f"{p['data']['min_weighins_per_week']} weigh-ins) in a row; the history has {len(run)}")
+        span = (end - (ACTIVITY_DAYS - 1) * DAY, end)
+    out["activity"] = _estimate_activity(coach, span, p, raw if out["value"] is not None else None, planned_from)
+    return out
+
+
+def _estimate_activity(coach: "Coach", span: tuple[Date, Date], p: dict[str, Any], all_in: float | None,
+                       planned_from: Any) -> dict[str, Any]:
+    """The average counted activity over `span` and the base maintenance it gives from `all_in`."""
+    from .features import training_plan
+
+    kwargs = {} if planned_from is None else {"planned_from": planned_from}
+    out: dict[str, Any] = {"start": span[0].isoformat(), "end": span[1].isoformat(), "avg_counted_kcal": None,
+                           "base_kcal": None, "how": ACTIVITY_HOW}
+    try:
+        avg = statistics.fmean(training_plan.counted_activity_on(coach, d, p["activity"], **kwargs)["kcal"]
+                               for d in (span[0] + n * DAY for n in range((span[1] - span[0]).days + 1)))
+    except ValueError as exc:  # a calibration value the window needs isn't set yet (phase start)
+        out["missing"] = str(exc)
+        return out
+    out["avg_counted_kcal"] = round(avg)
+    if all_in is not None:
+        out["base_kcal"] = round(all_in - avg)
+    return out
 
 
 def unusable_days(coach: "Coach", start: Date, end: Date, p: dict[str, Any]) -> set[str]:
@@ -548,13 +599,17 @@ def _setup(row) -> dict[str, Any]:
     }
 
 
-def prefill(coach: "Coach", phase_id: str, now: datetime.datetime) -> dict[str, Any]:
+def prefill(coach: "Coach", phase_id: str, now: datetime.datetime,
+            values: dict[str, Any] | None = None) -> dict[str, Any]:
     """What code can read from the synced history, each as {value, source} or
     {value: None, missing: why}: last diet intake, starting trend weight,
-    maintenance estimate."""
+    maintenance estimate. The maintenance estimate also carries
+    `back_calculation` (`maintenance_estimate`, with or without a value; the
+    activity counted with the setup `values` recorded so far), for the model
+    to propose a number from."""
     today = now.date()
     yesterday = today - DAY
-    p = coach.skills.params(phase_id)
+    p = params_for(coach.skills, phase_id, values or {})
     out: dict[str, Any] = {}
 
     first = yesterday - (INTAKE_DAYS - 1) * DAY
@@ -589,16 +644,18 @@ def prefill(coach: "Coach", phase_id: str, now: datetime.datetime) -> dict[str, 
         out["starting_trend_weight_kg"] = {
             "value": None, "missing": f"fewer than {MIN_TREND_WEIGH_INS} weigh-ins from {start} to {today}"}
 
-    estimate = maintenance_estimate(coach, yesterday, p)
+    # the window is before the phase start: planned wrestling doesn't count there
+    estimate = maintenance_estimate(coach, yesterday, p, planned_from=today)
     if estimate["value"] is not None:
         out["maintenance_estimate_kcal"] = {
             "value": estimate["value"],
-            "source": (f"back-calculated from {estimate['weeks']} weeks {estimate['start']} to {estimate['end']}: "
-                       f"average intake {estimate['avg_intake_kcal']} kcal, weight change "
+            "source": (f"back-calculated from {estimate['usable_weeks']} weeks {estimate['start']} to "
+                       f"{estimate['end']}: average intake {estimate['avg_intake_kcal']} kcal, weight change "
                        f"{estimate['weight_change_kg']:+} kg"),
         }
     else:
         out["maintenance_estimate_kcal"] = {"value": None, "missing": estimate["missing"]}
+    out["maintenance_estimate_kcal"]["back_calculation"] = estimate
     return out
 
 
@@ -615,11 +672,9 @@ def preview(coach: "Coach", setup: dict[str, Any], now: datetime.datetime) -> di
 
     p = params_for(coach.skills, setup["phase_id"], setup)
     yesterday = now.date() - DAY
-    estimate = maintenance_estimate(coach, yesterday, p)
-    if estimate["value"] is not None:
-        window = (Date.fromisoformat(estimate["start"]), Date.fromisoformat(estimate["end"]))
-    else:
-        window = (yesterday - (ACTIVITY_DAYS - 1) * DAY, yesterday)
+    # the activity window the model saw (prefill): the estimate's, else the last ACTIVITY_DAYS days
+    activity = maintenance_estimate(coach, yesterday, p, planned_from=now.date())["activity"]
+    window = (Date.fromisoformat(activity["start"]), Date.fromisoformat(activity["end"]))
     days = [window[0] + n * DAY for n in range((window[1] - window[0]).days + 1)]
     # The window is before the phase start: planned wrestling doesn't count there.
     counted = [training_plan.counted_activity_on(coach, d, p["activity"], planned_from=now.date()) for d in days]
