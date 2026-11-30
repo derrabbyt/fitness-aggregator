@@ -16,6 +16,9 @@ on its own (jobs), as opposed to replies in the chat. There is no daily cap.
   evening. Without an evening reminder time (no active phase, or none set)
   there is nothing to wait for: the item goes out right away.
 - `held(coach)`: the items waiting for the next bundle, oldest first.
+- `quiet(now)`: quiet hours, 22:00 to 08:00. An urgent message the coach
+  finds on its own then (day questions from the 4-hourly sync) waits until
+  08:00; anything answering a user action (replies, cards) is never held.
 - `sent_today(coach, now)`: unprompted messages sent today (local date of `now`).
 - `last_sent_at(coach, kind)`: when the latest message of `kind` went out, or None.
 
@@ -43,6 +46,14 @@ Date = datetime.date
 BUNDLE = "day-bundle"  # the bundle's kind in unprompted_messages and its once key
 HELD = "bundle:"  # deferred_items.source prefix of an item waiting for the bundle
 BUNDLED = "bundled:"  # ... and of one that went out in a bundle
+QUIET_FROM, QUIET_UNTIL = datetime.time(22, 0), datetime.time(8, 0)  # `quiet`
+
+
+def quiet(now: datetime.datetime) -> bool:
+    """Quiet hours (QUIET_FROM to QUIET_UNTIL, local time): what the coach
+    finds on its own then (a night sync's day questions) waits until
+    QUIET_UNTIL. Anything answering the user (replies, cards) is never held."""
+    return now.time() >= QUIET_FROM or now.time() < QUIET_UNTIL
 
 
 def sent_today(coach: "Coach", now: datetime.datetime) -> int:

@@ -12,7 +12,8 @@ to the MFP diary, confirmations live in the coach.
   found later, by the `day-checks` syncer (the last 7 days, today left out,
   with or without a phase: confirmed days before a phase count toward the
   maintenance estimate; without a target only partial days are asked), are
-  asked right after that sync.
+  asked right after that sync; found in quiet hours (`messaging.quiet`,
+  22:00-08:00), at the first scheduler tick after them (job `day-questions`).
 - Questions are urgent unprompted messages (`messaging.send`): never held
   back or bundled.
 - Chat tool `confirm_day(date, kind)` for "Tuesday was complete" / "yesterday's
@@ -95,7 +96,15 @@ def ask_today(coach, now: datetime.datetime) -> bool:
 async def check_recent_days(coach, now: datetime.datetime) -> None:
     end = now.date() - DAY  # today is still being logged
     find(coach, end - (LOOKBACK_DAYS - 1) * DAY, end, now)
-    flush(coach, now)
+    if not messaging.quiet(now):
+        flush(coach, now)
+
+
+@registry.job("day-questions")
+async def after_quiet_hours(coach, now: datetime.datetime) -> None:
+    """Questions a sync found in quiet hours go out once they are over."""
+    if not messaging.quiet(now):
+        flush(coach, now)
 
 
 # --- text and buttons ---------------------------------------------------------------

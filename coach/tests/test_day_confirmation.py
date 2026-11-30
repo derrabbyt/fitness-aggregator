@@ -295,7 +295,9 @@ async def test_a_confirmation_lapses_when_the_day_changes_in_mfp(reverse, api, c
     assert (await week_1_facts(coach, clock))["data_quality"]["food_log_complete"] is True
 
     log(api, "2026-11-11", 400)  # Wednesday edited later, still low
-    facts = await week_1_facts(coach, clock)
+    clock.current = at("2026-11-15", datetime.time(21))  # before quiet hours (22:00-08:00)
+    await coach.sync()
+    facts = await week_1_facts(coach, clock, sync=False)
 
     wednesday = next(d for d in facts["intake"]["daily"] if d["date"] == "2026-11-11")
     assert wednesday["confirmed"] is False and wednesday["logged"] == "partial"

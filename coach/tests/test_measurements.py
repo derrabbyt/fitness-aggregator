@@ -117,13 +117,13 @@ async def test_a_missed_evening_is_reminded_once_on_the_due_day(coach, outbox):
     await coach.run_due_jobs(at("2026-11-23", 6, 59))  # the coach was down the evening before
     assert reminders(outbox) == []
 
-    await coach.run_due_jobs(at("2026-11-23", 7))
-    assert reminders(outbox) == []  # non-urgent: in the evening message
-    await coach.run_due_jobs(at("2026-11-23", 20, 30))
+    await coach.run_due_jobs(at("2026-11-23", 7))  # due today: right away, not in the evening message
 
     [text] = reminders(outbox)
     assert "tomorrow" not in text.lower()
     assert "waist" in text.lower() and "photo" in text.lower()
+    await coach.run_due_jobs(at("2026-11-23", 20, 30))
+    assert len(reminders(outbox)) == 1
 
 
 async def test_without_an_evening_reminder_time_the_reminder_goes_out_on_the_due_morning(coach, outbox):
@@ -142,9 +142,7 @@ async def test_without_an_evening_reminder_time_the_reminder_goes_out_on_the_due
 async def test_the_baseline_photo_set_is_asked_for_on_the_start_date_without_the_waist(coach, outbox):
     activate(coach)
 
-    await coach.run_due_jobs(at("2026-11-09", 9))
-    assert reminders(outbox) == []  # held for the evening message
-    await coach.run_due_jobs(at("2026-11-09", 20, 30))
+    await coach.run_due_jobs(at("2026-11-09", 9))  # due today: right away, the photo protocol is a morning one
 
     [text] = reminders(outbox)
     assert "photo" in text.lower() and "waist" not in text.lower()
@@ -155,8 +153,7 @@ async def test_the_baseline_photo_set_is_asked_for_on_the_start_date_without_the
 async def test_a_missed_due_date_is_reminded_late_but_only_for_the_current_period(coach, outbox):
     activate(coach)
 
-    await coach.run_due_jobs(at("2026-11-26", 12))  # the coach was down on 23 Nov
-    await coach.run_due_jobs(at("2026-11-26", 20, 30))  # in the evening message
+    await coach.run_due_jobs(at("2026-11-26", 12))  # the coach was down on 23 Nov: overdue, so right away
 
     [text] = reminders(outbox)
     assert "waist" in text.lower() and "photo" in text.lower()

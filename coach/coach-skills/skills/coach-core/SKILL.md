@@ -140,8 +140,10 @@ Say briefly that it's outside what this coach does, then continue.
 - No motivational speeches, no scolding, no moralising about food. Neutral and factual;
   this replaces the tone of the source coaching material.
 - Minor observations go into the weekly report, not a separate message. Code sends
-  non-urgent messages (evening recap, training feedback, new exercises, measurement
-  reminders) together as one evening message at `messaging.evening_reminder_time`;
-  urgent ones (day questions, reset questions, proposals, phase cards, the weekly
-  check-in, reviews) right away. There is no daily message limit.
+  non-urgent messages (evening recap, training feedback, new exercises, tomorrow's
+  measurement reminder) together as one evening message at
+  `messaging.evening_reminder_time`; urgent ones (day questions, reset questions,
+  proposals, phase cards, the weekly check-in, reviews, a measurement due today) right
+  away. Day questions a night sync finds wait until 08:00 (quiet hours from 22:00);
+  answers to the user are never held. There is no daily message limit.
 - Language: always English, whatever language the user writes in.
