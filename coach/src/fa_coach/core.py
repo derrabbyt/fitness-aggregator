@@ -21,7 +21,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import phases, views
+from . import chat_log, phases, views
 from .ask import Answer, ask
 from .db import Database
 from .ports import (
@@ -64,12 +64,25 @@ class Coach:
         # The user's message being handled right now (None in jobs), so tools
         # such as add_context_note store the user's words unchanged.
         self.current_message: str | None = None
+        # When the user's message being handled came in (None otherwise):
+        # what the coach says meanwhile is its reply, logged at that time.
+        self._replying_to: datetime.datetime | None = None
 
     # --- inputs --------------------------------------------------------------
 
     async def on_message(self, text: str, now: datetime.datetime | None = None) -> None:
+        """A text message from the user (typed, or a voice note's transcript).
+        It and every reply to it go into the chat log (chat_log.py)."""
         now = now or self.clock.now()
         text = text.strip()
+        chat_log.record(self, now, "user", text)
+        self._replying_to = now
+        try:
+            await self._handle_message(text, now)
+        finally:
+            self._replying_to = None
+
+    async def _handle_message(self, text: str, now: datetime.datetime) -> None:
         if text.startswith("/"):
             name, _, args = text[1:].partition(" ")
             command = self.registry.commands.get(name.split("@")[0].lower())
@@ -236,6 +249,9 @@ class Coach:
     # --- outputs -------------------------------------------------------------
 
     def say(self, text: str, buttons: Buttons = (), ref: str | None = None) -> None:
+        # Every message sent is kept in the chat log: a reply at the time of the
+        # user's message, anything else (jobs, taps) at its send time.
+        chat_log.record(self, self._replying_to or self.clock.now(), "assistant", text)
         self.outbox.put(Send(text, buttons, ref))
 
     def edit(self, ref: str, text: str, buttons: Buttons = ()) -> None:

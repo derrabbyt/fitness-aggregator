@@ -179,7 +179,9 @@ delete their block from the override, `users/anna.env` and `state/users/anna/`.
 - **Chat:** free text goes to the model with the coach-chat and context-log
   skills. Context (sick, travel, camp week, creatine) is stored as a dated,
   tagged context note in your words; preferences go into the profile. Memory:
-  the last 3 exchanges from the last 12 hours.
+  the model sees the last 10 exchanges from the last 3 days; every message, yours
+  and the coach's, is kept in the chat log (`chat_log` in `state/coach/coach.db`, for
+  audits, not shown on the web).
 - **Voice notes:** voice notes and audio files are transcribed with the same
   whisper.cpp binary and model as the food bot (`WHISPER_CLI`, default
   `whisper-cli`; `WHISPER_MODEL`, default the image's

@@ -1,6 +1,8 @@
 """The coach chat: every free-text message not taken by another handler goes
 to the model with the coach-chat and context-log skills and every registered
-tool. Only a short history is kept (the last few exchanges, recent ones)."""
+tool. The model sees a short window (`chat_history`: the last `HISTORY_TURNS`
+turns from the last `HISTORY_MAX_AGE`); every message is also kept in the
+full chat log (chat_log.py, written by the core)."""
 
 import datetime
 import logging
@@ -11,8 +13,8 @@ from ..registry import registry
 logger = logging.getLogger("fa-coach")
 
 SKILLS = ("coach-chat", "context-log")
-HISTORY_TURNS = 6  # user + coach messages sent back to the model
-HISTORY_MAX_AGE = datetime.timedelta(hours=12)
+HISTORY_TURNS = 20  # user + coach messages sent back to the model
+HISTORY_MAX_AGE = datetime.timedelta(days=3)
 NO_ANSWER = "I don't have an answer to that."
 
 
@@ -46,7 +48,7 @@ def _remember(coach, now: datetime.datetime, *turns: ChatTurn) -> None:
             coach.db.execute(
                 "INSERT INTO chat_history (at, role, text) VALUES (?, ?, ?)", (now.isoformat(), turn.role, turn.text)
             )
-        # Only the short history is ever read; older turns are dropped.
+        # Only the window is ever read; older turns are dropped (the chat log keeps them).
         coach.db.execute(
             "DELETE FROM chat_history WHERE id NOT IN (SELECT id FROM chat_history ORDER BY id DESC LIMIT ?)",
             (HISTORY_TURNS,),
