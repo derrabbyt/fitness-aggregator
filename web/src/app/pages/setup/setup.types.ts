@@ -10,6 +10,11 @@ export interface SetupView {
   measurements: Measurement[];
   measurement_kinds: string[];
   changes: Change[];
+  /** The scheduled Telegram messages: switched off per message; alerts always go. */
+  messages: {
+    daily: { enabled: boolean; time: string };
+    weekly: { enabled: boolean; when: string };
+  };
   /** Only after setup/targets: how the MyFitnessPal goal write went (null when none was needed or possible). */
   mfp_goal?: { status: 'set' | 'not_set' | 'uncertain'; message: string } | null;
 }

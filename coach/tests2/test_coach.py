@@ -257,3 +257,16 @@ async def test_the_web_api_runs_its_refresh_under_the_coachs_lock(db, api, clock
     assert not task.done()  # waits for the lock
     coach.lock.release()
     assert await task == "done"
+
+
+async def test_a_switched_off_daily_message_stays_quiet_until_switched_on(make, model, outbox, db):
+    coach = make()
+    db.execute("INSERT INTO profile (key, value, updated_at) VALUES ('daily_message', 'off', 't')")
+    await coach.tick(at(8, 20, 30))  # Tuesday 20:30: the daily slot, switched off
+    await coach.tick(at(8, 20, 31))
+    assert model.requests == [] and outbox.texts() == []
+
+    db.execute("UPDATE profile SET value = 'on' WHERE key = 'daily_message'")
+    model.script(text("Back on."))
+    await coach.tick(at(8, 20, 40))  # still within the slot: it goes now
+    assert outbox.texts() == ["Back on."]

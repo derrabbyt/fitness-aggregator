@@ -235,6 +235,30 @@ const KIND_NAMES: Record<string, string> = {
             <ng-container *ngTemplateOutlet="msgs; context: { $implicit: 'profile' }" />
           </app-card>
 
+          <app-card label="Messages">
+            <ul class="rows">
+              @for (m of [
+                { key: 'daily', label: 'Daily message', when: v.messages.daily.time, on: v.messages.daily.enabled },
+                { key: 'weekly', label: 'Weekly check-in', when: v.messages.weekly.when, on: v.messages.weekly.enabled }
+              ]; track m.key) {
+                <li>
+                  <div class="row">
+                    <div class="grow txt">
+                      <div class="label">{{ m.label }}</div>
+                      <div class="t2 small">{{ m.on ? 'On' : 'Off' }} · {{ m.when }}</div>
+                    </div>
+                    <button type="button" class="btn" [disabled]="!!edit.busy()"
+                            (click)="send('m:' + m.key, 'setup/messages', messageSwitch(m.key, !m.on), m.on ? 'Switched off.' : 'Switched on.')">
+                      {{ m.on ? 'Turn off' : 'Turn on' }}
+                    </button>
+                  </div>
+                  <ng-container *ngTemplateOutlet="msgs; context: { $implicit: 'm:' + m.key }" />
+                </li>
+              }
+            </ul>
+            <p class="t2 small">Alerts about data or the model always come. Ask the coach to change the times.</p>
+          </app-card>
+
           <app-card label="Measurements">
             @if (!v.measurements.length) { <p class="t2 small empty">None yet.</p> }
             <ul class="rows">
@@ -351,6 +375,10 @@ export class SetupPage {
   protected startDraft(key: string, value: string | number): void {
     this.draft.set(String(value));
     this.edit.start(key);
+  }
+
+  protected messageSwitch(key: string, on: boolean): object {
+    return { [key]: on };
   }
 
   /** Run a setup/* command under `key` (busy, error, notice); the answer is the whole view. */

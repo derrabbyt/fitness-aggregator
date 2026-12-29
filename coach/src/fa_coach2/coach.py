@@ -148,7 +148,7 @@ class Coach:
             daily, weekly = self.daily_time(), self.weekly_slot()
             for name, slot, prompt in (("weekly", _weekly_slot(now, *weekly), WEEKLY_PROMPT),
                                        ("daily", _daily_slot(now, daily), self._daily_prompt())):
-                if slot is not None:
+                if slot is not None and self.message_enabled(name):
                     await self._scheduled(f"{name}:{slot.date().isoformat()}", prompt, now)
             try:
                 alerts.check(self.db, now, self.settings)
@@ -156,6 +156,11 @@ class Coach:
                 logger.exception("alerts check failed")
             for text in alerts.due_messages(self.db, now):
                 await self.outbox(text)
+
+    def message_enabled(self, name: str) -> bool:
+        """Whether the "daily" or "weekly" message is on: profile `<name>_message`
+        "off" switches it off (the web Setup toggle or the coach); alerts always go."""
+        return (self._profile(f"{name}_message") or "on").strip().lower() != "off"
 
     def daily_time(self) -> datetime.time:
         """The daily message time: profile `daily_time` ("20:30"), else the setting."""

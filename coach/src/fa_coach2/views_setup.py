@@ -12,6 +12,7 @@ changes go through the coach or an agent on the repo.
     POST /api/coach/setup/notes/delete      {id}
     POST /api/coach/setup/profile           {key, value}   (empty value removes the key)
     POST /api/coach/setup/measurements/add  {date, kind, value}
+    POST /api/coach/setup/messages          {daily?: bool, weekly?: bool}   (switch them on/off)
 
 Web edits are the user's own, so they apply directly and land in `changes`
 with source "web". Each command returns the updated `setup` view; the
@@ -21,9 +22,11 @@ changed (the view then carries `mfp_goal`: {status, message}).
 
 import datetime
 import json
+import os
 from typing import Any
 
 from . import mfp_goal, targets
+from .config import Settings
 from .data import WebError
 from .db import Database
 
@@ -57,9 +60,25 @@ def setup(db: Database, query: dict[str, str], now: datetime.datetime) -> dict[s
         "measurements": [dict(r) for r in db.all(
             "SELECT id, date, kind, value, source FROM measurements ORDER BY date DESC, id DESC")],
         "measurement_kinds": list(MEASUREMENT_KINDS),
+        "messages": _messages(db),
         "changes": [{**dict(r), "before": _load(r["before"]), "after": _load(r["after"])} for r in db.all(
             "SELECT at, what, before, after, why, source FROM changes ORDER BY at DESC, id DESC LIMIT ?",
             (CHANGES_SHOWN,))],
+    }
+
+
+def _messages(db: Database) -> dict[str, Any]:
+    """The scheduled messages, as the coach's scheduler reads them (profile keys
+    daily_message / weekly_message "off", daily_time / weekly_checkin)."""
+    def profile(key: str) -> str | None:
+        return db.value("SELECT value FROM profile WHERE key = ?", (key,))
+
+    return {
+        "daily": {"enabled": (profile("daily_message") or "on").lower() != "off",
+                  "time": profile("daily_time") or os.environ.get("COACH_DAILY_TIME")
+                  or Settings.daily_time.strftime("%H:%M")},
+        "weekly": {"enabled": (profile("weekly_message") or "on").lower() != "off",
+                   "when": profile("weekly_checkin") or os.environ.get("COACH_WEEKLY") or Settings.weekly},
     }
 
 
@@ -181,6 +200,16 @@ def set_profile(db: Database, body: dict[str, Any], now: datetime.datetime) -> d
     return setup(db, {}, now)
 
 
+def set_messages(db: Database, body: dict[str, Any], now: datetime.datetime) -> dict[str, Any]:
+    """Switch the daily and/or weekly message on or off."""
+    given = {k: body[k] for k in ("daily", "weekly") if k in body}
+    if not given or any(not isinstance(v, bool) for v in given.values()):
+        raise WebError(400, "Send daily and/or weekly as true or false.")
+    for name, on in given.items():
+        set_profile(db, {"key": f"{name}_message", "value": None if on else "off"}, now)
+    return setup(db, {}, now)
+
+
 def add_measurement(db: Database, body: dict[str, Any], now: datetime.datetime) -> dict[str, Any]:
     day = _date(body.get("date"), "date").isoformat()
     kind, value = body.get("kind"), body.get("value")
@@ -205,6 +234,7 @@ COMMANDS = {
     "setup/notes/delete": delete_note,
     "setup/profile": set_profile,
     "setup/measurements/add": add_measurement,
+    "setup/messages": set_messages,
 }
 
 

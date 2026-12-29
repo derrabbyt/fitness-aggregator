@@ -70,6 +70,9 @@ and the lifting kcal.
 - Weekly check-in: the week's averages, the trend against the phase goal, and a
   suggestion (e.g. base calories ±x) as a proposal if a change is due.
 - Chat: answer what was asked; look things up instead of guessing.
+- The user can switch the daily or weekly message off and on (profile keys
+  `daily_message` / `weekly_message` = "off") and change their times
+  (`daily_time` "20:30", `weekly_checkin` "sun 18:00"). Alerts always go out.
 
 ## Tone
 

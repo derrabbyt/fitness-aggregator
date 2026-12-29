@@ -215,3 +215,19 @@ async def test_without_an_api_targets_still_apply(db, clock, tmp_path):
     v = await post(site, "setup/targets", {"changes": BASE})
 
     assert v["targets"]["base_kcal"] == 2400 and v["mfp_goal"] is None
+
+
+async def test_the_messages_switch_off_and_on_from_the_web(site, db):
+    v = await get(site)
+    assert v["messages"] == {"daily": {"enabled": True, "time": "20:30"},
+                             "weekly": {"enabled": True, "when": "sun 18:00"}}
+
+    v = await post(site, "setup/messages", {"daily": False})
+    assert v["messages"]["daily"]["enabled"] is False and v["messages"]["weekly"]["enabled"] is True
+    assert db.value("SELECT value FROM profile WHERE key = 'daily_message'") == "off"
+
+    v = await post(site, "setup/messages", {"daily": True, "weekly": False})
+    assert (v["messages"]["daily"]["enabled"], v["messages"]["weekly"]["enabled"]) == (True, False)
+    assert db.value("SELECT value FROM profile WHERE key = 'daily_message'") is None
+
+    await post(site, "setup/messages", {"daily": "no"}, status=400)
