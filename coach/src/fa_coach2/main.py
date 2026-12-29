@@ -4,20 +4,24 @@ Environment: see config.py (COACH_TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USER_ID,
 FA_API_URL, FA_TOOLS_URL, COACH_MODEL, COACH_ANTHROPIC_* else ANTHROPIC_*,
 COACH_DAILY_TIME, COACH_WEEKLY, WHISPER_CLI / WHISPER_MODEL, ...)."""
 
+import asyncio
 import datetime
+import json
 import logging
 from collections.abc import Callable
 from typing import Any
 
 import anthropic
 
-from . import alerts, telegram
+from . import alerts, proposals, telegram
 from .agent import Agent, Tool
 from .api_client import HttpApiClient
 from .coach import Coach, WhisperTranscriber
 from .config import Settings
 from .db import Database
 from .telegram import now
+from .tools import build_tools
+from .tools_proposals import build_proposal_tools
 
 logger = logging.getLogger("fa-coach2")
 
@@ -28,10 +32,12 @@ def main() -> None:
     settings = Settings.from_env()
     db = Database(settings.db_path)
     api = HttpApiClient(settings.api_url, settings.tools_url)
-    agent = build_agent(model_client(settings), db, settings, load_tools(db, api, settings))
     outbox = telegram.Outbox(settings.allowed_user_id)
+    tools = asyncio.run(load_tools(db, api, settings)) + build_proposal_tools(db, api, outbox)
+    agent = build_agent(model_client(settings), db, settings, tools)
     coach = Coach(db, api, agent, settings, outbox,
                   transcriber=WhisperTranscriber(settings.whisper_cli, settings.whisper_model))
+    wire_buttons(coach)
     background: list = []
     # The web page's HTTP server (ticket 08) goes here, e.g.
     # background.append(lambda: web.serve(coach, settings.web_host, settings.web_port))
@@ -61,14 +67,25 @@ def model_client(settings: Settings) -> Any:
         return _NoModel()
 
 
-def load_tools(db: Database, api: Any, settings: Settings) -> list[Tool]:
-    """The agent's tools (tools.py, ticket 05); none if it isn't there yet."""
-    try:
-        from .tools import build_tools
-    except ImportError as exc:
-        logger.warning("no tools: %s", exc)
-        return []
-    return build_tools(db, api, settings)
+async def load_tools(db: Database, api: Any, settings: Settings) -> list[Tool]:
+    """The agent's tools from tools.py (the proposal tools are added in main)."""
+    return await build_tools(db, api, settings)
+
+
+def wire_buttons(coach: Coach) -> None:
+    """The ✅ Apply button ("apply:<id>"): applies the proposal as it stands and
+    stores the outcome as an assistant message, so the model knows."""
+    async def apply(rest: str, at: datetime.datetime) -> str:
+        try:
+            text = await proposals.apply(coach.db, coach.api, at, int(rest), source="user")
+        except ValueError as exc:
+            text = f"⚠️ {str(exc)[:1].upper()}{str(exc)[1:]}"
+        content = [{"type": "text", "text": f"[Apply button tapped] {text}"}]
+        coach.db.execute("INSERT INTO messages (at, role, content, kind) VALUES (?, 'assistant', ?, 'chat')",
+                         (at.isoformat(timespec="seconds"), json.dumps(content, ensure_ascii=False)))
+        return text
+
+    coach.buttons["apply"] = apply
 
 
 class _NoModel:
