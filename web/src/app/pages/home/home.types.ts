@@ -49,10 +49,12 @@ export interface HomeTraining {
   other_activities: { sessions: TrainingSession[] };
 }
 
-/** web_home_banner.schema.json: only on today, null when nothing waits. */
+/** Home's banner (fa_coach2/views_home.py): only on today, null when nothing is open. Oldest first. */
 export interface HomeBanner {
-  proposal: { id: string; type: 'calorie_change' | 'calibration_change' | 'setup_change'; change: string } | null;
-  questions: number;
+  /** Open proposals: decided in Telegram, shown on the Week page. */
+  proposals: { id: number; text: string; created_at: string }[];
+  /** Open alerts (sync failing or stale, the model failing), until resolved. */
+  alerts: { key: string; text: string; opened_at: string }[];
 }
 
 export type Logged = 'complete' | 'partial' | 'missing';
