@@ -22,3 +22,4 @@ Spec: ../spec.md
 ## Notes from earlier tickets
 
 - pandas and numpy aren't in coach/uv.lock yet: add them (`uv add`, see README Dependencies) and rebuild the v2 image.
+- The MFP goal goes out as `api.call_tool("mfp", "fitness_set_goal", ...)` (ticket 03's mfp_goal.py). The api client's `call_tool` must send a write once and never retry it, and the 10-minute duplicate guard must not re-send it either. Don't give the model `fitness_set_goal` directly: goal changes go through proposals (ticket 06).

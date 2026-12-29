@@ -13,3 +13,8 @@ A proposal is sent as a Telegram message with an optional ✅ Apply button. Appr
 ## Done when
 
 - [ ] Tests: button applies once (double tap), reply with a modification applies the modified change, decline, superseded by a newer proposal
+
+## Notes from earlier tickets
+
+- `targets.set_targets` never touches MFP. After applying a change to base_kcal or the macros, call `mfp_goal.set_base_goal(db, api, now, proposal_id=...)` (writes once per targets row, key `targets:<id>`).
+- Phase changes: `targets.set_phase` / `end_phase`; both log to `changes`.
