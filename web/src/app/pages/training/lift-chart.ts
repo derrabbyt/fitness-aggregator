@@ -2,16 +2,15 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { dayLabel, parseIso } from '../../ui/format';
 import { Tone, toneColor } from '../../ui/tone';
 import { kg } from './lift-format';
-import { LiftChartPoint } from './lift.types';
+import { LiftPoint } from './lift.types';
 
 let nextId = 0;
 
 /**
  * A lift's history: estimated 1RM of each session's heaviest working set,
- * placed by date. The app's chart grammar (ui/line-chart): one 2px line in
- * the lift's verdict tone with a light wash, no axis, no legend. PRs are
- * small dots in the line colour; each baseline reset is a dashed vertical
- * line where the line restarts. First and last session dates sit underneath.
+ * placed by date. The app's chart grammar (ui/line-chart): one 2px line
+ * with a light wash, no axis, no legend. PRs are small dots in the line
+ * colour. First and last session dates sit underneath.
  */
 @Component({
   selector: 'app-lift-chart',
@@ -26,15 +25,10 @@ let nextId = 0;
               <stop offset="1" [attr.stop-color]="color()" stop-opacity="0" />
             </linearGradient>
           </defs>
-          @for (seg of g.segments; track $index) {
-            <path [attr.d]="seg.area" [attr.fill]="'url(#' + gradientId + ')'" />
-            <path [attr.d]="seg.line" fill="none" [attr.stroke]="color()" stroke-width="2"
-                  stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
-          }
+          <path [attr.d]="g.area" [attr.fill]="'url(#' + gradientId + ')'" />
+          <path [attr.d]="g.line" fill="none" [attr.stroke]="color()" stroke-width="2"
+                stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
         </svg>
-        @for (r of g.resets; track $index) {
-          <span class="reset" [style.left.%]="r"></span>
-        }
         @for (p of g.prs; track $index) {
           <i [style.left.%]="p.x" [style.top.px]="p.y" [style.background]="color()" [attr.title]="p.title"></i>
         }
@@ -49,13 +43,12 @@ let nextId = 0;
     .plot { position: relative; }
     svg { display: block; width: 100%; height: 100%; overflow: visible; }
     i { position: absolute; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 99px; }
-    .reset { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--text-3); }
     .ends { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: var(--text-2); }
     .empty { display: grid; place-items: center; color: var(--text-2); font-size: 13px; }
   `,
 })
 export class LiftChart {
-  readonly points = input.required<readonly LiftChartPoint[]>();
+  readonly points = input.required<readonly LiftPoint[]>();
   readonly tone = input<Tone>('muted');
   readonly label = input('Estimated 1RM history');
 
@@ -74,24 +67,13 @@ export class LiftChart {
     const lo = Math.min(...values), hi = Math.max(...values);
     const x = (i: number) => ((t[i] - t0) / span) * W;
     const y = (v: number) => pad + (hi === lo ? 0.5 : 1 - (v - lo) / (hi - lo)) * (H - 2 * pad);
-
-    // A reset starts a new history: the line breaks before it.
-    const runs: number[][] = [];
-    pts.forEach((p, i) => {
-      if (i === 0 || p.baseline_reset) runs.push([]);
-      runs[runs.length - 1].push(i);
-    });
-    const segments = runs.filter((r) => r.length > 1).map((r) => {
-      const line = r.map((i, k) => `${k ? 'L' : 'M'}${x(i).toFixed(1)},${y(values[i]).toFixed(1)}`).join(' ');
-      const area = `${line} L${x(r[r.length - 1]).toFixed(1)},${H} L${x(r[0]).toFixed(1)},${H} Z`;
-      return { line, area };
-    });
+    const line = pts.map((_, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(values[i]).toFixed(1)}`).join(' ');
     return {
-      segments,
+      line,
+      area: `${line} L${W},${H} L0,${H} Z`,
       prs: pts.flatMap((p, i) => (p.pr ? [{
         x: (x(i) / W) * 100, y: y(values[i]), title: `${dayLabel(p.date)}: ${kg(p.e1rm_kg)} kg · PR`,
       }] : [])),
-      resets: pts.map((p, i) => (p.baseline_reset ? (x(i) / W) * 100 : null)).filter((v): v is number => v != null),
       start: dayLabel(pts[0].date, false),
       end: dayLabel(pts[pts.length - 1].date, false),
     };

@@ -1,48 +1,48 @@
-/**
- * The Training tab's read model (coach/coach-skills/schemas/web_training.schema.json).
- * The strength trend's type and chart are shared with Home (ui/strength-trend.ts).
- */
+/** The Training tab's read model (coach/src/fa_coach2/views_training.py, GET /api/coach/training). */
 import { Freshness } from '../../api/types';
-import { StrengthTrend } from '../../ui/strength-trend';
 
-export type LiftStatus =
-  | 'progressing' | 'same' | 'declining' | 'stall' | 'paused' | 'new_baseline' | 'not_judged' | 'not_recent';
-
+/** A session's heaviest working set (4–20 reps, no warm-ups) and its Epley estimated 1RM. */
 export interface TopSet {
   load_kg: number;
   reps: number;
+  /** Bodyweight lifts: bodyweight plus added weight (minus assistance). */
   effective_load_kg: number;
   e1rm_kg: number;
 }
 
+/** The best estimated 1RM ever, with its session's date. */
+export interface Pr extends TopSet {
+  date: string;
+}
+
 export interface TrainingLift {
-  exercise_id: string;
+  id: string;
   name: string;
-  status: LiftStatus;
-  not_judged_reason: 'after_break' | 'building_baseline' | null;
-  bodyweight_exercise: boolean;
-  last_session_date: string | null;
+  bodyweight: boolean;
+  last_date: string;
+  /** The latest session's best set; null when it had no working set. */
   latest: TopSet | null;
+  pr: Pr | null;
+  /** The last sessions' estimated 1RM, oldest first. */
   series: { date: string; e1rm_kg: number }[];
 }
 
 export interface TrainingActivity {
   date: string;
-  type: 'run' | 'wrestling' | 'lift' | 'other';
+  /** run: a Strava run from MFP; reported: an activity the user told the coach about. */
+  kind: 'run' | 'reported';
   name: string | null;
-  /** planned: counts without a report (wrestling); shown like a done one. */
-  status: 'done' | 'planned' | 'skipped';
   distance_km: number | null;
   minutes: number | null;
-  kcal_counted: number | null;
+  pace_min_km: number | null;
+  kcal: number | null;
 }
 
-/** web_training.schema.json (GET /api/coach/training?day=). */
 export interface TrainingView {
   date: string;
-  freshness: Freshness;
-  strength_trend: StrengthTrend;
+  freshness?: Freshness;
+  /** Lifts trained in the last 16 weeks, alphabetically. */
   lifts: TrainingLift[];
-  not_counted: TrainingLift[];
+  /** The last 28 days, newest first. */
   activities: TrainingActivity[];
 }

@@ -1,25 +1,7 @@
 /**
  * Read models of the Setup sections that hold records (ticket 12):
- * coach/coach-skills/schemas/web_setup_{exercises,context_notes,profile,measurements}.schema.json.
+ * coach/coach-skills/schemas/web_setup_{context_notes,profile,measurements}.schema.json.
  */
-
-/** web_setup_exercises.schema.json */
-export interface ExercisesView {
-  since: string;
-  exercises: ExerciseRow[];
-}
-
-export interface ExerciseRow {
-  exercise_id: string;
-  title: string;
-  counts: boolean;
-  classified: boolean;
-  paused: boolean;
-  paused_reason: string | null;
-  bodyweight: boolean;
-  sessions: number;
-  last_date: string;
-}
 
 /** web_setup_context_notes.schema.json */
 export interface ContextNotesView {

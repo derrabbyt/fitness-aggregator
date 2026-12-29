@@ -10,7 +10,6 @@ export const SETUP_SECTIONS: readonly { key: string; title: string; path: string
   { key: 'activity', title: 'Activity values', path: 'activity' },
   { key: 'messaging', title: 'Messaging', path: 'messaging' },
   { key: 'training_plan', title: 'Training plan', path: 'training-plan' },
-  { key: 'exercises', title: 'Exercises', path: 'exercises' },
   { key: 'context_notes', title: 'Context notes', path: 'notes' },
   { key: 'profile', title: 'Profile', path: 'profile' },
   { key: 'measurements', title: 'Measurements', path: 'measurements' },
