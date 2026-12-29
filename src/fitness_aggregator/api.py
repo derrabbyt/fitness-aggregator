@@ -293,7 +293,7 @@ def _items_food(items: list[dict]) -> dict[str, Any]:
     """Food totals from the /v2/diary food entries alone (the fast sync): their
     `nutritional_contents` are for the logged amount. `complete` isn't in them:
     None, so the caller keeps what it had (the full sync reads the page)."""
-    foods = [i for i in items if i.get("type") == "food_entry" and isinstance(i.get("nutritional_contents"), dict)]
+    foods = [i for i in items if isinstance(i.get("nutritional_contents"), dict)]  # as _fiber_g picks them
     if not foods:
         return {"kcal": None, "protein_g": None, "carbs_g": None, "fat_g": None, "fiber_g": None,
                 "produce_g": None, "complete": None, "entries": 0}
