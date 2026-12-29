@@ -95,7 +95,9 @@ class Web:
             if method == "POST" and name.startswith("refresh/"):
                 view = name.removeprefix("refresh/")
                 self._find(VIEWS, view, "view")
-                return JSONResponse(await self.run(lambda: self._refresh(view, query)))
+                # Not under `run` (the coach's lock): a Refresh needn't wait for a running
+                # background sync or chat turn; its fast sync is overwritten by the next full one.
+                return JSONResponse(await self._refresh(view, query))
             if method == "POST":
                 fn = self._find(COMMANDS, name, "command")
                 payload = _json_object(body)

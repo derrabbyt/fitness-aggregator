@@ -67,16 +67,22 @@ async def test_refresh_of_an_unknown_view_doesnt_sync(app):
     assert r.status_code == 404 and app.synced == []
 
 
-async def test_refresh_and_commands_run_under_the_callers_lock(app):
+async def test_commands_run_under_the_callers_lock_and_refresh_does_not_wait(app, monkeypatch):
     ran = []
 
     async def run(call):
         ran.append("locked")
         return await call()
 
+    async def note(db, payload, now):
+        return {}
+
+    monkeypatch.setitem(web.COMMANDS, "setup/note", note)
     app.run = run
     await app.handle("POST", "/api/coach/refresh/home")
+    assert ran == []  # a Refresh doesn't wait for the lock (a background sync may hold it)
 
+    await app.handle("POST", "/api/coach/setup/note", body=b"{}")
     assert ran == ["locked"]
 
 
