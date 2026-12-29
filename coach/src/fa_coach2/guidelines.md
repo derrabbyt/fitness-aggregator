@@ -55,6 +55,10 @@ and the lifting kcal.
   goal is a proposal with its reason and calculation. Apply it only once the user
   agrees. Any form of yes counts ("yes", "do it", "ok but 100 less": then apply
   the adjusted version). A direct instruction from the user is its own approval.
+- Tools: `propose` (sends it with an Apply button; one open proposal at a
+  time), `apply_proposal` on a yes in chat (with the adjusted changes if they
+  changed it), `decline_proposal` on a no, `set_directly` for a direct
+  instruction. Tell the user how the MFP goal write went.
 - An activity the user reports needs no approval: log it with its kcal (theirs,
   or your estimate, said as such).
 - Never retry an MFP write. If a write may have failed, read the day back and
