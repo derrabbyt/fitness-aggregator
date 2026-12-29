@@ -152,3 +152,22 @@ def test_v1_without_health_steps_rereads_mfp(v1_path, tmp_path):
     assert rows(db, "SELECT source, synced_through FROM sync_state ORDER BY source") == \
         [("hevy", "2026-12-02"), ("mfp", None)]
     assert db.value("SELECT sum(run_steps_removed) FROM mfp_days") == 0
+
+
+def test_first_start_migrates_from_a_backup_copy_once(v1_path, tmp_path):
+    from fa_coach2 import main
+    from fa_coach2.config import Settings
+
+    state = tmp_path / "state" / "coach"
+    state.mkdir(parents=True)
+    (state / "coach.db").write_bytes(v1_path.read_bytes())
+    before = dump(state / "coach.db")
+    settings = Settings(telegram_token="x", allowed_user_id=1, state_dir=state)
+
+    main.first_start(settings)
+    assert settings.db_path.exists() and (state / "coach-v1-backup.db").exists()
+    assert dump(state / "coach.db") == before  # v1's db untouched: the fallback
+    notes = Database(settings.db_path).value("SELECT count(*) FROM notes")
+
+    main.first_start(settings)  # a v2 db exists: nothing happens
+    assert Database(settings.db_path).value("SELECT count(*) FROM notes") == notes

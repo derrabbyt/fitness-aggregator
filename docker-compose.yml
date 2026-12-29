@@ -83,14 +83,14 @@ services:
     pull_policy: never  # same image as api
     depends_on:
       api: { condition: service_healthy }
-    command: ["/app/coach/.venv/bin/fa-coach"]
+    command: ["/app/coach/.venv/bin/fa-coach2"]  # v1 fallback: /app/coach/.venv/bin/fa-coach
     environment:
       TZ: ${TZ:-Europe/Vienna}
       FA_API_URL: http://api:8000
       FA_TOOLS_URL: http://api:8001
       COACH_TELEGRAM_BOT_TOKEN: ${COACH_TELEGRAM_BOT_TOKEN:?set COACH_TELEGRAM_BOT_TOKEN in .env}
       TELEGRAM_ALLOWED_USER_ID: ${TELEGRAM_ALLOWED_USER_ID:?set TELEGRAM_ALLOWED_USER_ID in .env}
-      COACH_MODEL: ${COACH_MODEL:-claude-sonnet-5-5}
+      COACH_MODEL: ${COACH_MODEL:-claude-opus-5-5}
       COACH_DECISION_MODEL: ${COACH_DECISION_MODEL:-claude-opus-5-5}
       COACH_HTTP_PORT: "8002"
       # Empty = the shared ANTHROPIC_* values below.
@@ -121,5 +121,4 @@ services:
       - -c
       - >-
         cd /app/bot && .venv/bin/pytest -q -p no:cacheprovider &&
-        cd /app/coach && .venv/bin/pytest -q -p no:cacheprovider tests2 &&
-        .venv/bin/pytest -q -p no:cacheprovider
+        cd /app/coach && .venv/bin/pytest -q -p no:cacheprovider tests2

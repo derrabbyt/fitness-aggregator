@@ -8,12 +8,13 @@ import asyncio
 import datetime
 import json
 import logging
+import sqlite3
 from collections.abc import Callable
 from typing import Any
 
 import anthropic
 
-from . import alerts, proposals, sync, telegram, web
+from . import alerts, migrate_v1, proposals, sync, telegram, web
 from .agent import Agent, Tool
 from .api_client import HttpApiClient
 from .coach import Coach, WhisperTranscriber
@@ -30,6 +31,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines contain the bot token URL
     settings = Settings.from_env()
+    first_start(settings)
     db = Database(settings.db_path)
     api = HttpApiClient(settings.api_url, settings.tools_url)
     outbox = telegram.Outbox(settings.allowed_user_id)
@@ -41,6 +43,25 @@ def main() -> None:
     site = build_web(coach, settings)
     background = [lambda: web.serve(site, settings.web_host, settings.web_port)]
     telegram.run(coach, outbox, settings.telegram_token, settings.allowed_user_id, background)
+
+
+def first_start(settings: Settings) -> None:
+    """Without a v2 db yet: migrate v1's coach.db next to it (from a backup
+    copy, so its WAL is included and the original is never opened for
+    writing). v1's db stays as it is: the fallback."""
+    old = settings.state_dir / "coach.db"
+    if settings.db_path.exists() or not old.exists():
+        return
+    copy = settings.state_dir / "coach-v1-backup.db"
+    src = sqlite3.connect(f"file:{old}?mode=ro", uri=True)
+    dst = sqlite3.connect(copy)
+    try:
+        src.backup(dst)
+    finally:
+        src.close()
+        dst.close()
+    counts = migrate_v1.migrate_from_v1(copy, settings.db_path)
+    logger.info("migrated v1's coach.db (backup %s): %s", copy.name, counts)
 
 
 def build_web(coach: Coach, settings: Settings) -> web.Web:
