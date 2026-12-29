@@ -21,6 +21,7 @@ from .config import Settings
 from .db import Database
 
 STALE_HOURS = 36
+FAIL_GRACE = datetime.timedelta(hours=2)  # a one-off error that the next sync fixes stays quiet
 RESEND = datetime.timedelta(days=1)
 SOURCES = (("mfp", "MFP"), ("hevy", "Hevy"))
 
@@ -33,7 +34,8 @@ def check(db: Database, now: datetime.datetime, settings: Settings, steps_db: Pa
         row = db.one("SELECT * FROM sync_state WHERE source = ?", (source,))
         attempted = row is not None and row["last_attempt_at"] is not None
         failing = attempted and row["last_attempt_at"] != row["last_success_at"]
-        if failing:
+        good = row["last_success_at"] if attempted else None
+        if failing and (good is None or _time(good) < now - FAIL_GRACE):
             since = _when(row["last_success_at"], now) if row["last_success_at"] else "never"
             open(db, f"sync:{source}", f"{label} sync failing: {row['last_error']}. Last good sync: {since}.", now)
         else:

@@ -78,11 +78,13 @@ async def test_no_sync_for_36_hours_alerts_once_a_day_and_recovers_once(db, api,
     assert alerts.open_alerts(db) == []
 
 
-async def test_a_failing_sync_alerts_right_away_and_says_since_when(db, api, clock, check, steps_db):
+async def test_a_failing_sync_alerts_after_2_hours_and_says_since_when(db, api, clock, check, steps_db):
     await sync(db, api, clock.now())
     api.fail = {"mfp_days"}
-    await sync(db, api, clock.advance(hours=2))
+    await sync(db, api, clock.advance(hours=1))
+    assert check() == []  # a one-off error the next sync may fix: quiet
 
+    await sync(db, api, clock.advance(hours=2))
     assert check() == ["Alert: MFP sync failing: the sync failed (RuntimeError). Last good sync: Mon 7 Dec 09:00."]
 
     await sync(db, api, clock.advance(hours=40))  # still failing: one alert, not a stale one on top
