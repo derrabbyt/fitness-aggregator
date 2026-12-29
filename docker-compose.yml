@@ -99,8 +99,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
 
-  # Food bot tests, coach tests and the coach-skills validator against the
-  # working tree (sources and tests mounted), no network:
+  # Food bot tests, coach v2 tests (tests2), coach tests and the coach-skills
+  # validator against the working tree (sources and tests mounted), no network:
   #   docker compose run --rm test
   test:
     image: ${FA_IMAGE:-fitness-aggregator:latest}
@@ -113,6 +113,7 @@ services:
       - ./bot/tests:/app/bot/tests:ro
       - ./coach/src:/app/coach/src:ro
       - ./coach/tests:/app/coach/tests:ro
+      - ./coach/tests2:/app/coach/tests2:ro
       - ./coach/coach-skills:/app/coach/coach-skills:ro
       - ./coach/data:/app/coach/data:ro
     command:
@@ -120,4 +121,5 @@ services:
       - -c
       - >-
         cd /app/bot && .venv/bin/pytest -q -p no:cacheprovider &&
-        cd /app/coach && .venv/bin/pytest -q -p no:cacheprovider
+        cd /app/coach && .venv/bin/pytest -q -p no:cacheprovider tests2 &&
+        .venv/bin/pytest -q -p no:cacheprovider
