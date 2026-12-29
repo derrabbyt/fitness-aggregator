@@ -47,14 +47,14 @@ const MACROS: { key: 'protein' | 'carbs' | 'fat' | 'fiber'; label: string; favor
               <span class="d small t2">{{ weekday(d.date) }}</span>
               @if (d.logged === 'missing') {
                 <span class="track"></span>
-                <span class="v small t2 num">– / {{ fmt(d.target_kcal) }}</span>
+                <span class="v small t2 num">–@if (d.target_kcal != null) { / {{ fmt(d.target_kcal) }}}</span>
                 <span class="b small t2 num"></span>
               } @else {
                 <app-meter size="thin" [value]="d.eaten_kcal" [max]="d.target_kcal" tone="muted"
                            [label]="weekday(d.date) + ' eaten of target'" />
                 <span class="v small num">
                   @if (d.logged === 'partial') { <span class="t2 partial">partly · </span> }
-                  <span [class.t2]="d.logged === 'partial'">{{ fmt(d.eaten_kcal) }}</span><span class="t2"> / {{ fmt(d.target_kcal) }}</span>
+                  <span [class.t2]="d.logged === 'partial'">{{ fmt(d.eaten_kcal) }}</span>@if (d.target_kcal != null) {<span class="t2"> / {{ fmt(d.target_kcal) }}</span>}
                 </span>
                 <span class="b small t2 num" [attr.aria-label]="'balance ' + signed(d.balance_kcal)">{{ d.balance_kcal == null ? '' : signed(d.balance_kcal) }}</span>
               }
@@ -123,9 +123,11 @@ export class WeekIntakeBlock {
   protected readonly verdictText = computed(() => {
     const a = this.intake()?.adherence;
     if (!a) return '';
+    const counts = a.tolerance_pct != null ? ` · ±${a.tolerance_pct} % counts` : '';
     if (a.result === 'pass') return `counted · within ±${a.tolerance_pct} %`;
-    if (a.result === 'fail') return a.deviation_pct != null ? `didn't count · ±${a.tolerance_pct} % counts` : `didn't count`;
-    return a.deviation_pct != null ? `so far · ±${a.tolerance_pct} % counts` : 'so far';
+    if (a.result === 'fail') return a.deviation_pct != null ? `didn't count${counts}` : `didn't count`;
+    const label = this.intake()?.source === 'so_far' ? 'so far' : 'vs target';
+    return a.deviation_pct != null ? `${label}${counts}` : label;
   });
   protected readonly macros = computed(() => {
     const i = this.intake();

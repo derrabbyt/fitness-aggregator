@@ -7,20 +7,19 @@ import { PageHeader } from '../../shell/page-header';
 import { RefreshButton } from '../../shell/refresh-button';
 import { StaleLine } from '../../shell/stale-line';
 import { Card } from '../../ui/card';
-import { dayLabel, signed } from '../../ui/format';
+import { dayLabel, isIsoDate } from '../../ui/format';
 import { Icon } from '../../ui/icon';
 import { State } from '../../ui/state';
 import { ProposalCard } from './proposal-card';
 import { WEEK_BLOCKS } from './week-blocks';
-import { WeekReview, WeekView } from './week.types';
-
-const ISO_WEEK = /^\d{4}-W\d{2}$/;
+import { WeekView } from './week.types';
 
 /**
- * Week: the check-in week (the 7 days the coach judges), the week in progress
- * by default, `?week=YYYY-Www` for older ones. The decision first, then the
- * proposals (read-only), the number blocks (WEEK_BLOCKS), then the reviews
- * sent during the week and the report, each collapsed at the bottom.
+ * Week: the check-in week (the 7 days the weekly message looks back at), by
+ * default the one in progress (or the one just looked back at, the day of
+ * its message and the day after), `?day=` for older ones. A "So far" card on
+ * the week in progress or the weekly message as sent (collapsible, open), then
+ * the week's proposals (read-only) and the number blocks (WEEK_BLOCKS).
  */
 @Component({
   selector: 'app-week-page',
@@ -30,11 +29,11 @@ const ISO_WEEK = /^\d{4}-W\d{2}$/;
     <div class="page">
       <app-page-header [title]="title()" [sub]="sub()">
         <button prev type="button" class="iconbtn" aria-label="Previous week"
-                [disabled]="!week.data()?.prev_week" (click)="go(week.data()?.prev_week)">
+                [disabled]="!week.data()?.prev_start" (click)="go(week.data()?.prev_start)">
           <app-icon name="left" />
         </button>
         <button next type="button" class="iconbtn" aria-label="Next week"
-                [disabled]="!week.data()?.next_week" (click)="go(week.data()?.next_week)">
+                [disabled]="!week.data()?.next_start" (click)="go(week.data()?.next_start)">
           <app-icon name="right" />
         </button>
         <app-refresh-button actions [busy]="week.refreshing()" [done]="week.refreshed()" (refresh)="week.refresh()" />
@@ -43,59 +42,33 @@ const ISO_WEEK = /^\d{4}-W\d{2}$/;
 
       @if (week.data(); as w) {
         <main class="grid">
-          @switch (w.state) {
-            @case ('decided') {
-              @let d = w.decision!;
-              @if (decisionProposal(); as dp) {
-                <app-proposal-card [proposal]="dp" [decision]="d" [streak]="streak()" />
-              } @else {
-              <app-card label="Decision">
-                <div class="big">{{ headline() }}</div>
-                @if (d.skip) { <p class="line m">{{ d.skip.text }}</p> }
-                <p class="line t2">{{ d.why }}</p>
-                @if (streak(); as s) { <p class="meta t2 small">{{ s }}</p> }
-              </app-card>
-              }
-            }
-            @case ('in_progress') {
-              @let s = w.so_far!;
-              <app-card label="So far">
-                <div class="big num">{{ range(w) }}</div>
-                <p class="line t2 num">{{ s.weigh_ins }} {{ s.weigh_ins === 1 ? 'weigh-in' : 'weigh-ins' }}
-                  · food logged on {{ s.food_days_logged }} {{ s.food_days_logged === 1 ? 'day' : 'days' }}</p>
-                @if (checkin(); as c) { <p class="meta t2 small">Check-in {{ c }}</p> }
-              </app-card>
-            }
-            @default {
-              <app-card label="Decision">
-                <p class="line note">{{ w.note }}</p>
-              </app-card>
-            }
+          @if (w.is_current) {
+            <app-card label="So far">
+              <div class="big num">{{ range(w) }}</div>
+              <p class="line t2 num">{{ soFar(w) }}</p>
+              <p class="meta t2 small">Weekly message {{ clock(w.checkin_at) }}</p>
+            </app-card>
+          } @else if (!w.message) {
+            <app-card label="Weekly message">
+              <p class="line note t2">No weekly message was sent for this week.</p>
+            </app-card>
+          }
+          @if (w.message; as m) {
+            <details class="report" open>
+              <summary>
+                <span class="label">Weekly message</span>
+                <span class="end"><span class="t2 small num">{{ clock(m.sent_at) }}</span><app-icon name="right" class="chev" /></span>
+              </summary>
+              <div class="text">{{ m.text }}</div>
+            </details>
           }
 
-          @for (p of otherProposals(); track p.id) {
+          @for (p of w.proposals; track p.id) {
             <app-proposal-card [proposal]="p" />
           }
 
           @for (block of blocks; track $index) {
             <ng-container *ngComponentOutlet="block; inputs: { view: w }" />
-          }
-
-          @for (r of w.reviews; track r.id) {
-            <details class="report">
-              <summary>
-                <span class="label">{{ r.title }}</span>
-                <span class="end"><span class="t2 small num">{{ period(r) }}</span><app-icon name="right" class="chev" /></span>
-              </summary>
-              <div class="text">{{ r.text }}</div>
-            </details>
-          }
-
-          @if (w.report) {
-            <details class="report">
-              <summary><span class="label">Weekly report</span><app-icon name="right" class="chev" /></summary>
-              <div class="text">{{ w.report }}</div>
-            </details>
           }
         </main>
       } @else if (week.error(); as err) {
@@ -128,10 +101,10 @@ export class WeekPage {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly params = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
-  /** `?week=` or null for the week in progress. */
+  /** `?day=` or null for the default week. */
   protected readonly param = computed(() => {
-    const raw = this.params().get('week');
-    return raw && ISO_WEEK.test(raw) ? raw : null;
+    const raw = this.params().get('day');
+    return isIsoDate(raw) ? raw : null;
   });
   protected readonly week = viewResource<WeekView>('week');
   protected readonly blocks = WEEK_BLOCKS;
@@ -142,57 +115,33 @@ export class WeekPage {
     const w = this.week.data();
     if (!w) return '';
     // The week in progress shows its dates big in the "So far" card instead.
-    const parts = w.state === 'in_progress' ? [] : [this.range(w)];
+    const parts = w.is_current ? [] : [this.range(w)];
     if (w.phase_week != null && w.phase_week > 0) parts.push(`Phase week ${w.phase_week}`);
     return parts.join(' · ');
-  });
-  /** The proposal the week's decision made: shown as the Decision card, not twice. */
-  protected readonly decisionProposal = computed(() => {
-    const w = this.week.data();
-    if (!w || w.state !== 'decided' || w.decision?.outcome !== 'change') return null;
-    return w.proposals.find((p) => p.source === 'weekly_decision' && p.type === 'calorie_change'
-      && p.based_on_week === w.iso_week) ?? null;
-  });
-  protected readonly otherProposals = computed(() => {
-    const merged = this.decisionProposal();
-    return (this.week.data()?.proposals ?? []).filter((p) => p !== merged);
-  });
-  protected readonly headline = computed(() => {
-    const d = this.week.data()?.decision;
-    if (!d) return '';
-    return d.outcome === 'change' && d.change_kcal != null ? `${signed(d.change_kcal)} kcal a day` : 'Hold';
-  });
-  /** "1 of 2 weeks pointing up": only for a counted week whose data points somewhere. */
-  protected readonly streak = computed(() => {
-    const d = this.week.data()?.decision;
-    if (!d || d.skip || d.direction === 'hold') return '';
-    const way = d.direction === 'increase' ? 'up' : 'down';
-    const c = d.confirmation;
-    return `${c.weeks} of ${c.required} ${c.required === 1 ? 'week' : 'weeks'} pointing ${way}`;
-  });
-  protected readonly checkin = computed(() => {
-    const at = this.week.data()?.checkin_at;
-    if (!at) return '';
-    const day = at.slice(0, 10);
-    return `${dayLabel(day)}, ${at.slice(11, 16)}`;
   });
 
   constructor() {
     effect(() => {
-      const week = this.param();
-      untracked(() => this.week.load({ week }));
+      const day = this.param();
+      untracked(() => this.week.load(day ? { day } : {}));
     });
   }
 
-  protected go(week: string | null | undefined): void {
-    if (!week) return;
-    void this.router.navigate([], { relativeTo: this.route, queryParams: { week }, replaceUrl: true });
+  protected go(day: string | null | undefined): void {
+    if (!day) return;
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { day }, replaceUrl: true });
   }
 
-  /** The days a review looks back over: "9 Nov – 13 Dec", or one day for a photo review. */
-  protected period(r: WeekReview): string {
-    const start = dayLabel(r.period_start, false);
-    return r.period_start === r.period_end ? start : `${start} – ${dayLabel(r.period_end, false)}`;
+  /** "Sun 6 Dec, 18:00". */
+  protected clock(at: string): string {
+    return `${dayLabel(at.slice(0, 10))}, ${at.slice(11, 16)}`;
+  }
+
+  /** "3 weigh-ins · food logged on 2 days", from the number blocks. */
+  protected soFar(w: WeekView): string {
+    const weighIns = w.weight?.weigh_ins ?? 0;
+    const food = w.intake?.adherence.days_logged ?? 0;
+    return `${weighIns} ${weighIns === 1 ? 'weigh-in' : 'weigh-ins'} · food logged on ${food} ${food === 1 ? 'day' : 'days'}`;
   }
 
   protected range(w: WeekView): string {

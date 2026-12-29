@@ -31,7 +31,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import views_home, views_setup
+from . import views_home, views_setup, views_week
 from .data import WebError
 from .db import Database
 
@@ -52,6 +52,7 @@ VIEWS: dict[str, View] = {
     "home/steps": views_home.steps_detail,
     "home/food": views_home.food_detail,
     "setup": views_setup.setup,
+    "week": views_week.week,
 }
 if views_training is not None:
     VIEWS["training"] = views_training.training
