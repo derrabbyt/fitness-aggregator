@@ -76,6 +76,12 @@ docker compose run --rm test        # tests on the working tree, no rebuild need
 
   Never `up` the services from a second checkout: each bot token and the MFP
   session may have only one user.
+- **Deploying from another machine:** push to `main`, then
+  `scripts/deploy.sh` (`--dry-run` first to see what would change). Over SSH it
+  fast-forwards the server's main checkout, builds and tests a candidate image,
+  and only then restarts the services; a failed build or test leaves them
+  untouched. The server is reached on the LAN or through Tailscale's subnet
+  route; `FA_DEPLOY_HOST`/`FA_DEPLOY_DIR` override the target.
 - **Calling the tools from a shell** (goes through the running api):
 
   ```bash
