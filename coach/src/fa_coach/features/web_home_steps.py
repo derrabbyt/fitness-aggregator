@@ -1,8 +1,8 @@
 """The web page's Home steps block (coach-web ticket 04): the `steps` part of
 `home` and the detail `home/steps` (the 14 days ending on the day).
 
-Day steps are MFP's steps minus run steps (`phases.day_steps`); a day under
-`steps.not_tracked_below` isn't tracked (no steps, no kcal). The step kcal
+Day steps are the synced steps, runs left out (`phases.day_steps`); a day
+without any step count isn't tracked (no steps, no kcal). The step kcal
 is the step part of the day's target, k x (day steps - goal), under the
 targets valid that day; null without a step model (before a phase or its
 start). The step goal is the one in force that day (`phases.params_on`), as

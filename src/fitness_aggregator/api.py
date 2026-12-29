@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 from myfitnesspal_mcp import server as mfp_server  # noqa: E402
 from myfitnesspal_mcp.mfp_web import api_headers  # noqa: E402
 
-from . import hevy  # noqa: E402
+from . import health_steps, hevy  # noqa: E402
 from .config import ROOT  # noqa: E402
 from .log_context import LogContext  # noqa: E402
 
@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 WEB_DIST = ROOT / "web" / "dist" / "web" / "browser"
 
 app = FastAPI(title="fitness-aggregator")
+health_steps.backfill()  # first start with the step db: read the uploads already stored
 
 KM_PER_MILE = 1.609344
 
@@ -288,6 +289,16 @@ def _sync_exercises(items: list[dict]) -> list[dict[str, Any]]:
     ]
 
 
+def _day_steps(day: datetime.date, items: list[dict], exercises: list[dict]) -> tuple[int | None, int]:
+    """(steps, steps left out during runs): from the Apple Health export when it
+    has samples that day (health_steps), else MFP's day total as it is."""
+    health = health_steps.day_steps(day, health_steps.run_windows(exercises))
+    if health is not None:
+        return health["steps"], health["removed"]
+    steps, _ = _activity(items)
+    return steps, 0
+
+
 async def _mfp_sync_day(day: datetime.date):
     mfp_day = await mfp_server.with_session(LogContext(), lambda store, client: client.get_date(day))
     return mfp_day, await _mfp_diary_items(day)
@@ -302,7 +313,8 @@ def _failed(what: str, exc: BaseException) -> str:
 @app.get("/api/sync/mfp")
 async def sync_mfp(start: datetime.date, end: datetime.date | None = None) -> dict[str, Any]:
     """MFP history for the coach, one record per day (oldest first): food
-    totals, weight (kg, null if no weigh-in that day), steps, exercise entries.
+    totals, weight (kg, null if no weigh-in that day), steps (Apple Health's,
+    runs left out, when the export has that day; else MFP's), exercise entries.
     A day that fails has `error` set; a dead session fails the whole request."""
     from myfitnesspal_mcp import mfp_client
 
@@ -317,7 +329,8 @@ async def sync_mfp(start: datetime.date, end: datetime.date | None = None) -> di
     days = []
     day = start
     while day <= end:
-        record: dict[str, Any] = {"date": day.isoformat(), "food": None, "weight_kg": None, "steps": None, "exercises": [], "error": None}
+        record: dict[str, Any] = {"date": day.isoformat(), "food": None, "weight_kg": None, "steps": None,
+                                  "run_steps_removed": 0, "exercises": [], "error": None}
         weight = weights.get(day)
         record["weight_kg"] = round(float(weight), 2) if weight is not None else None
         try:
@@ -330,8 +343,8 @@ async def sync_mfp(start: datetime.date, end: datetime.date | None = None) -> di
             record["error"] = _failed("MFP day", exc)
         else:
             record["food"] = _sync_food(mfp_day, items)
-            record["steps"], _ = _activity(items)
             record["exercises"] = _sync_exercises(items)
+            record["steps"], record["run_steps_removed"] = _day_steps(day, items, record["exercises"])
         days.append(record)
         day += datetime.timedelta(days=1)
     return {"start": start.isoformat(), "end": end.isoformat(), "days": days}

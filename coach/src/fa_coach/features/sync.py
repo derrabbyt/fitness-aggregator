@@ -142,7 +142,7 @@ def _store_day(db, record: dict[str, Any], now: datetime.datetime) -> None:
     food = record.get("food") or {}
     db.execute(
         "INSERT OR REPLACE INTO mfp_days (date, kcal, protein_g, carbs_g, fat_g, fiber_g, produce_g, complete,"
-        " food_entries, steps, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " food_entries, steps, run_steps_removed, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             day,
             food.get("kcal"),
@@ -154,6 +154,7 @@ def _store_day(db, record: dict[str, Any], now: datetime.datetime) -> None:
             int(bool(food.get("complete"))),
             int(food.get("entries") or 0),
             record.get("steps"),
+            int(record.get("run_steps_removed") or 0),
             now.isoformat(),
         ),
     )

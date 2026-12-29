@@ -33,8 +33,8 @@ Read API for features:
   `set_targets(...)` adds a row (phase start, approved proposals).
 - `daily_target(coach, day)`: base at the step goal + step kcal + counted
   activity + surplus for that day, with macros (see "Steps" below).
-- Steps: `day_steps(coach, day, params)` (MFP steps minus run steps; not
-  tracked under `steps.not_tracked_below`), `avg_day_steps`,
+- Steps: `day_steps(coach, day, params)` (the synced steps as they are, runs
+  already left out by the api; not tracked only without any count), `avg_day_steps`,
   `step_kcal_per_step(params, weight)`. A targets row keeps base
   maintenance at the average day steps of its window plus k and that
   average; base at the step goal = base - k x (average - goal), and a day
@@ -416,25 +416,15 @@ def step_kcal_per_step(p: dict[str, Any], weight_kg: float) -> float:
 
 
 def day_steps(coach: "Coach", day: Date, p: dict[str, Any]) -> dict[str, Any]:
-    """{raw, steps, tracked, run_steps_removed}: MFP's steps minus the steps of
-    Strava runs and of reported sessions with a distance (x run_steps_per_km,
-    floor 0). Under not_tracked_below raw steps (or none) the day is not
-    tracked: `steps` None."""
-    from .features import training_plan  # features import this module
-
-    s = p["steps"]
+    """{raw, steps, tracked, run_steps_removed}: the day's steps as synced (the
+    api leaves out steps during runs when Apple Health has the day). Taken as
+    they are: only a day with no step count at all is not tracked."""
     record = history.day(coach.db, day.isoformat())
-    raw = record["steps"] if record else None
-    if raw is None or raw < s["not_tracked_below"]:
-        return {"raw": raw, "steps": None, "tracked": False, "run_steps_removed": 0}
-    strava = [e for e in record["exercises"] if e["run"] and (e["source"] or "").lower() == "strava"]
-    km = sum(e["distance_km"] or 0 for e in strava)
-    for report in training_plan.statuses(coach, day):
-        synced_run = report["type"] == "run" and report["status"] == "done" and strava  # Strava's distance counts
-        if report["status"] in ("done", "extra") and report["distance_km"] and not synced_run:
-            km += report["distance_km"]
-    removed = min(raw, round(km * s["run_steps_per_km"]))
-    return {"raw": raw, "steps": raw - removed, "tracked": True, "run_steps_removed": removed}
+    steps = record["steps"] if record else None
+    removed = record["run_steps_removed"] if record else 0
+    if steps is None:
+        return {"raw": None, "steps": None, "tracked": False, "run_steps_removed": 0}
+    return {"raw": steps + removed, "steps": steps, "tracked": True, "run_steps_removed": removed}
 
 
 def avg_day_steps(coach: "Coach", days: list[Date], p: dict[str, Any]) -> float | None:

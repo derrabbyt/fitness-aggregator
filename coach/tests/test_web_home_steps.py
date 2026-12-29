@@ -1,6 +1,6 @@
 """The web page's Home steps block (coach-web ticket 04): day steps against
 the step goal with the steps to go and the step kcal so far, a not-tracked
-state under `steps.not_tracked_below`, and the detail `home/steps` (14 days
+state without any step count, and the detail `home/steps` (14 days
 against the goal).
 
 Uses the worked example of test_steps: k = 0.0345 kcal per step (34.5 per

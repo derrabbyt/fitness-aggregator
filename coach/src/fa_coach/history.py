@@ -56,6 +56,7 @@ def days(db: Database, start: str, end: str) -> list[dict[str, Any]]:
                 "logged": bool(r["complete"] or r["food_entries"] > 0),
                 "complete": bool(r["complete"]),
                 "steps": r["steps"],
+                "run_steps_removed": r["run_steps_removed"],
                 "weight_kg": r["weight_kg"],
                 "weight_outlier": bool(r["outlier"]) if r["weight_kg"] is not None else False,
                 "runs": [

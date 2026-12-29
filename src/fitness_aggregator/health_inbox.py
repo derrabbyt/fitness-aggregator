@@ -1,6 +1,7 @@
 """Proof of concept: receive Apple Health exports (e.g. Marrow / Health Auto
 Export, "Gesundheitsmetriken" / Health Metrics JSON) and keep them unchanged in
-state/health_inbox/ to see what arrives. No parsing, nothing else reads them.
+state/health_inbox/. Their timed step samples also go into the step db
+(health_steps.py), which the coach's sync reads; nothing else parses them.
 
 POST /api/health-data   any body; stored as-is with a small .meta.json beside it
 GET  /api/health-data   lists what arrived (newest first) with a shallow summary
@@ -20,6 +21,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from . import health_steps
 from .config import STATE
 
 INBOX = STATE / "health_inbox"
@@ -97,6 +99,8 @@ async def receive(request: Request) -> dict[str, Any]:
         "summary": summary,
     }
     path.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2))
+    if summary.get("json"):
+        health_steps.store(json.loads(body))
     return {"stored": path.name, "bytes": len(body), "summary": summary}
 
 
