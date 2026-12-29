@@ -41,6 +41,8 @@ for arg; do
 done
 
 remote() { ssh -o ConnectTimeout=10 "$HOST" "$@"; }
+# On the server, "kill -0 $(cat pid || echo none)" tests for a running deploy:
+# "none" (no deploy yet) fails where "0" would match our own process group.
 
 # Print the server's deploy log from line $1 on until the deploy ends,
 # reconnecting when the connection drops. Exits with the deploy's status.
@@ -49,14 +51,15 @@ follow_log() {
   while :; do
     while IFS= read -r line; do
       printf '%s\n' "$line"; seen=$((seen + 1)); tries=0
-    done < <(remote "pid=\$(cat $STATE/pid 2>/dev/null || echo 0)
+    done < <(remote "pid=\$(cat $STATE/pid 2>/dev/null || echo none)
       if kill -0 \$pid 2>/dev/null; then tail -n +$((seen + 1)) --pid=\$pid -f $STATE/log
       else tail -n +$((seen + 1)) $STATE/log; fi" 2>/dev/null || true)
-    if status=$(remote "pid=\$(cat $STATE/pid 2>/dev/null || echo 0)
-        kill -0 \$pid 2>/dev/null && echo running || cat $STATE/status" 2>/dev/null); then
+    if status=$(remote "pid=\$(cat $STATE/pid 2>/dev/null || echo none)
+        kill -0 \$pid 2>/dev/null && echo running || cat $STATE/status 2>/dev/null || echo none" 2>/dev/null); then
       case "$status" in
         running) ;;  # tail ended with the connection: reattach
         0) return 0 ;;
+        none) echo "no deploy has run on $HOST yet" >&2; return 1 ;;
         *) echo "deploy failed (exit $status)" >&2; return 1 ;;
       esac
     else
@@ -83,7 +86,7 @@ if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
   echo "note: uncommitted local changes are not deployed."
 fi
 
-if remote "kill -0 \$(cat $STATE/pid 2>/dev/null || echo 0) 2>/dev/null"; then
+if remote "kill -0 \$(cat $STATE/pid 2>/dev/null || echo none) 2>/dev/null"; then
   echo "a deploy is already running on $HOST; following it."
   follow_log; exit
 fi
