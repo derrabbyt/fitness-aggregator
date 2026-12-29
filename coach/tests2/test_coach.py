@@ -1,6 +1,7 @@
 """The coach core without Telegram: messages, voice, photos, buttons, and the
 scheduler step (daily and weekly slots, alerts)."""
 
+import asyncio
 import base64
 import datetime
 import sqlite3
@@ -243,3 +244,16 @@ async def test_telegram_outbox_splits_long_replies_and_puts_buttons_on_the_last_
     assert len(outbox.bot.sent) == 2 and all(len(t) <= LIMIT for _, t, _ in outbox.bot.sent)
     assert outbox.bot.sent[0][2] is None
     assert outbox.bot.sent[1][2].inline_keyboard[0][0].callback_data == "apply:3"
+
+
+async def test_the_web_api_runs_its_refresh_under_the_coachs_lock(db, api, clock, model, settings):
+    from fa_coach2 import main
+
+    coach = main.Coach(db, api, None, settings, FakeOutbox())
+    site = main.build_web(coach, settings)
+    await coach.lock.acquire()
+    task = asyncio.create_task(site.run(lambda: asyncio.sleep(0, "done")))
+    await asyncio.sleep(0.01)
+    assert not task.done()  # waits for the lock
+    coach.lock.release()
+    assert await task == "done"

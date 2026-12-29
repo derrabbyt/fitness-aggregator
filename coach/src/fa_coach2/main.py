@@ -13,7 +13,7 @@ from typing import Any
 
 import anthropic
 
-from . import alerts, proposals, telegram
+from . import alerts, proposals, sync, telegram, web
 from .agent import Agent, Tool
 from .api_client import HttpApiClient
 from .coach import Coach, WhisperTranscriber
@@ -38,10 +38,20 @@ def main() -> None:
     coach = Coach(db, api, agent, settings, outbox,
                   transcriber=WhisperTranscriber(settings.whisper_cli, settings.whisper_model))
     wire_buttons(coach)
-    background: list = []
-    # The web page's HTTP server (ticket 08) goes here, e.g.
-    # background.append(lambda: web.serve(coach, settings.web_host, settings.web_port))
+    site = build_web(coach, settings)
+    background = [lambda: web.serve(site, settings.web_host, settings.web_port)]
     telegram.run(coach, outbox, settings.telegram_token, settings.allowed_user_id, background)
+
+
+def build_web(coach: Coach, settings: Settings) -> web.Web:
+    """The web page's API: refreshes and commands run under the coach's lock,
+    like Telegram messages and the scheduler."""
+    async def locked(fn):
+        async with coach.lock:
+            return await fn()
+
+    return web.Web(coach.db, settings.state_dir, refresh=lambda at: sync.sync(coach.db, coach.api, at),
+                   now=now, run=locked)
 
 
 def build_agent(client: Any, db: Database, settings: Settings, tools: list[Tool],
