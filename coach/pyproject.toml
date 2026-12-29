@@ -11,6 +11,8 @@ dependencies = [
     "httpx>=0.28.1",
     "jsonschema>=4.26.0",
     "mcp>=2.3.0",
+    "numpy>=2.6.0",
+    "pandas>=3.1.2",
     "python-telegram-bot>=22.8",
     "pyyaml>=6.0.3",
     # The coach's HTTP API for the web page (ADR 0001); already locked through mcp.
