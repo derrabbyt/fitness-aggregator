@@ -1,10 +1,83 @@
-"""Entry point `fa-coach2` (the Telegram adapter and scheduler come in ticket 07)."""
+"""Entry point `fa-coach2`: settings, db, api, model, tools, agent, coach, Telegram.
 
+Environment: see config.py (COACH_TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USER_ID,
+FA_API_URL, FA_TOOLS_URL, COACH_MODEL, COACH_ANTHROPIC_* else ANTHROPIC_*,
+COACH_DAILY_TIME, COACH_WEEKLY, WHISPER_CLI / WHISPER_MODEL, ...)."""
+
+import datetime
+import logging
+from collections.abc import Callable
+from typing import Any
+
+import anthropic
+
+from . import alerts, telegram
+from .agent import Agent, Tool
+from .api_client import HttpApiClient
+from .coach import Coach, WhisperTranscriber
 from .config import Settings
 from .db import Database
+from .telegram import now
+
+logger = logging.getLogger("fa-coach2")
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines contain the bot token URL
     settings = Settings.from_env()
-    Database(settings.db_path)
-    raise SystemExit("fa-coach2: database ready; the bot itself is not built yet")
+    db = Database(settings.db_path)
+    api = HttpApiClient(settings.api_url, settings.tools_url)
+    agent = build_agent(model_client(settings), db, settings, load_tools(db, api, settings))
+    outbox = telegram.Outbox(settings.allowed_user_id)
+    coach = Coach(db, api, agent, settings, outbox,
+                  transcriber=WhisperTranscriber(settings.whisper_cli, settings.whisper_model))
+    background: list = []
+    # The web page's HTTP server (ticket 08) goes here, e.g.
+    # background.append(lambda: web.serve(coach, settings.web_host, settings.web_port))
+    telegram.run(coach, outbox, settings.telegram_token, settings.allowed_user_id, background)
+
+
+def build_agent(client: Any, db: Database, settings: Settings, tools: list[Tool],
+                clock: Callable[[], datetime.datetime] = now) -> Agent:
+    """The agent with the model alert wired: opened when a model call fails, resolved when a turn succeeds."""
+    return Agent(client, db, settings, tools,
+                 on_model_error=lambda exc: alerts.open(db, "model", model_alert(exc), clock()),
+                 on_model_ok=lambda: alerts.resolve(db, "model", clock()))
+
+
+def model_alert(exc: Exception) -> str:
+    status = getattr(exc, "status_code", None)
+    name = type(exc).__name__ + (f" {status}" if status else "")
+    return (f"The model isn't answering: {name}. The coach can't reply until it does; "
+            "check the proxy login or the API key (COACH_ANTHROPIC_*).")
+
+
+def model_client(settings: Settings) -> Any:
+    try:
+        return anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, base_url=settings.anthropic_base_url)
+    except anthropic.AnthropicError as exc:  # no key: run anyway, every call fails and alerts
+        logger.error("no model client: %s", exc)
+        return _NoModel()
+
+
+def load_tools(db: Database, api: Any, settings: Settings) -> list[Tool]:
+    """The agent's tools (tools.py, ticket 05); none if it isn't there yet."""
+    try:
+        from .tools import build_tools
+    except ImportError as exc:
+        logger.warning("no tools: %s", exc)
+        return []
+    return build_tools(db, api, settings)
+
+
+class _NoModel:
+    def __init__(self) -> None:
+        self.messages = self
+
+    async def create(self, **_: Any) -> Any:
+        raise anthropic.AnthropicError("no model client configured (COACH_ANTHROPIC_API_KEY / ANTHROPIC_API_KEY)")
+
+
+if __name__ == "__main__":
+    main()

@@ -163,3 +163,34 @@ class FakeModel:
         """The tool_result blocks code sent back in request n (0-based)."""
         last = self.requests[n]["messages"][-1]
         return [b for b in last["content"] if isinstance(b, dict) and b.get("type") == "tool_result"]
+
+
+# --- Telegram side (ticket 07) ----------------------------------------------------
+
+
+class FakeOutbox:
+    """Stands in for the Telegram outbox: `await outbox(text, buttons=None)` records (text, buttons)."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, Any]] = []
+
+    async def __call__(self, text: str, buttons: Any = None) -> None:
+        self.sent.append((text, buttons))
+
+    def texts(self) -> list[str]:
+        return [t for t, _ in self.sent]
+
+
+class FakeTranscriber:
+    """Returns `text` for every voice note (or raises `fail`); records the paths."""
+
+    def __init__(self, text: str = "", fail: Exception | None = None) -> None:
+        self.text = text
+        self.fail = fail
+        self.paths: list[Any] = []
+
+    async def transcribe(self, path: Any) -> str:
+        self.paths.append(path)
+        if self.fail is not None:
+            raise self.fail
+        return self.text
