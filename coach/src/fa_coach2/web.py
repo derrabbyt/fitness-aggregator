@@ -31,7 +31,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import views_home
+from . import views_home, views_setup
 from .data import WebError
 from .db import Database
 
@@ -51,12 +51,17 @@ VIEWS: dict[str, View] = {
     "home/weight": views_home.weight_detail,
     "home/steps": views_home.steps_detail,
     "home/food": views_home.food_detail,
+    "setup": views_setup.setup,
 }
 if views_training is not None:
     VIEWS["training"] = views_training.training
     VIEWS["lift"] = views_training.lift
 
-COMMANDS: dict[str, Command] = {}  # POST /api/coach/<name> with a JSON object body (setup edits)
+# POST /api/coach/<name> with a JSON object body. A command with an `api`
+# parameter also gets Web.api (the fitness-api client; Setup's MFP goal write).
+COMMANDS: dict[str, Command] = {
+    **views_setup.COMMANDS,
+}
 
 
 async def _direct(call: Callable[[], Awaitable[Any]]) -> Any:
@@ -66,13 +71,15 @@ async def _direct(call: Callable[[], Awaitable[Any]]) -> Any:
 @dataclass
 class Web:
     """What the handlers need. `refresh(now)` syncs (e.g. `sync.sync(db, api, now)`);
-    `run` runs a refresh or command under the caller's lock."""
+    `run` runs a refresh or command under the caller's lock; `api` (the
+    fitness-api client, None in tests) goes to commands that take it."""
 
     db: Database
     state_dir: Path
     refresh: Callable[[datetime.datetime], Awaitable[None]]
     now: Callable[[], datetime.datetime] = lambda: datetime.datetime.now().astimezone()
     run: Callable[[Callable[[], Awaitable[Any]]], Awaitable[Any]] = field(default=_direct)
+    api: Any = None
 
     async def handle(self, method: str, path: str, query: dict[str, str] | None = None,
                      body: bytes = b"") -> Response:
@@ -91,7 +98,8 @@ class Web:
             if method == "POST":
                 fn = self._find(COMMANDS, name, "command")
                 payload = _json_object(body)
-                return JSONResponse(await self.run(lambda: _maybe_await(fn(self.db, payload, self.now()))))
+                extra = {"api": self.api} if "api" in inspect.signature(fn).parameters else {}
+                return JSONResponse(await self.run(lambda: _maybe_await(fn(self.db, payload, self.now(), **extra))))
             raise WebError(405, f"{method} isn't served here.")
         except WebError as exc:
             return JSONResponse({"error": exc.message}, status_code=exc.status)
