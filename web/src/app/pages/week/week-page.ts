@@ -18,8 +18,8 @@ import { WeekView } from './week.types';
  * Week: the check-in week (the 7 days the weekly message looks back at), by
  * default the one in progress (or the one just looked back at, the day of
  * its message and the day after), `?day=` for older ones. A "So far" card on
- * the week in progress, then the week's proposals (read-only), the number
- * blocks (WEEK_BLOCKS) and the weekly message as sent (collapsible).
+ * the week in progress or the weekly message as sent (collapsible, open), then
+ * the week's proposals (read-only) and the number blocks (WEEK_BLOCKS).
  */
 @Component({
   selector: 'app-week-page',
@@ -70,7 +70,6 @@ import { WeekView } from './week.types';
           @for (block of blocks; track $index) {
             <ng-container *ngComponentOutlet="block; inputs: { view: w }" />
           }
-
         </main>
       } @else if (week.error(); as err) {
         <app-state kind="error" [message]="err" (retry)="week.load()" />

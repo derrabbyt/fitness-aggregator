@@ -1,15 +1,16 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { Card } from '../../../ui/card';
-import { dayLabel } from '../../../ui/format';
+import { dayLabel, fmt } from '../../../ui/format';
 import { WeekNotes, WeekView } from '../week.types';
 
 const KIND: Record<'waist' | 'photos', string> = { waist: 'Waist', photos: 'Photos' };
 
 /**
- * Week's notes and flags: the check-in's flags (a dot coloured by severity:
+ * Week's notes: the measurements and activities logged during the week, and
+ * (from v1, when present) the check-in's flags (a dot coloured by severity:
  * red needs action, amber to watch, gray for information), the context notes
  * of the week, the observations held back for the report, and the
- * measurements due the week after. Empty groups are left out.
+ * measurements due the week after. Empty groups are left out; nothing at all, no card.
  */
 @Component({
   selector: 'app-week-notes-block',
@@ -17,10 +18,28 @@ const KIND: Record<'waist' | 'photos', string> = { waist: 'Waist', photos: 'Phot
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (notes(); as n) {
-      <app-card label="Notes and flags">
+      @if (!empty()) {
+      <app-card [label]="n.flags ? 'Notes and flags' : 'Notes'">
         <div class="body">
-        @if (empty()) {
-          <p class="none t2">{{ n.flags ? 'No flags and no notes.' : 'No notes yet.' }}</p>
+        @if (n.measurements.length) {
+          <div class="group">
+            <div class="sub label">Measurements</div>
+            <ul class="list">
+              @for (m of n.measurements; track $index) {
+                <li><span class="when t2 small num">{{ day(m.date) }}</span><span class="num">{{ measurement(m) }}</span></li>
+              }
+            </ul>
+          </div>
+        }
+        @if (n.activities.length) {
+          <div class="group">
+            <div class="sub label">Activities</div>
+            <ul class="list">
+              @for (a of n.activities; track $index) {
+                <li><span class="when t2 small num">{{ day(a.date) }}</span><span>{{ a.name }} <span class="t2 num">· {{ fmt(a.kcal) }} kcal</span></span></li>
+              }
+            </ul>
+          </div>
         }
         @if (n.flags?.length) {
           <ul class="list">
@@ -61,10 +80,10 @@ const KIND: Record<'waist' | 'photos', string> = { waist: 'Waist', photos: 'Phot
         }
         </div>
       </app-card>
+      }
     }
   `,
   styles: `
-    .none { margin: 0; }
     .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
     .list li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: baseline; overflow-wrap: anywhere; }
     .body { display: grid; gap: 16px; }
@@ -83,9 +102,15 @@ export class WeekNotesBlock {
   protected readonly notes = computed(() => this.view().notes ?? null);
   protected readonly empty = computed(() => {
     const n: WeekNotes | null = this.notes();
-    return !!n && !n.flags?.length && !n.context_notes.length && !n.deferred.length && !n.due_next_week.length;
+    return !n || (!n.flags?.length && !n.context_notes.length && !n.deferred.length && !n.due_next_week.length
+      && !n.measurements.length && !n.activities.length);
   });
   protected readonly day = (d: string) => dayLabel(d);
+  protected readonly fmt = fmt;
+  /** "Waist 87 cm", "Body fat 18.5 % (estimate)". */
+  protected readonly measurement = (m: WeekNotes['measurements'][number]) =>
+    (m.kind === 'waist_cm' ? `Waist ${fmt(m.value, 1)} cm` : `Body fat ${fmt(m.value, 1)} %`)
+    + (m.source === 'estimate' ? ' (estimate)' : '');
   /** "Thu 19 Nov", "Mon 16 – Sun 22 Nov", "from Mon 16 Nov". */
   protected readonly span = (from: string, to: string | null) => {
     if (to == null) return `from ${dayLabel(from)}`;

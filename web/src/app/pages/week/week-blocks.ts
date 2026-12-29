@@ -9,7 +9,7 @@ import { WeekView } from './week.types';
 /**
  * A Week number block: a component that takes the whole Week view and
  * renders its own card, or nothing when its part is missing. Blocks sit
- * between the decision (with its proposals) and the collapsed report.
+ * below the weekly message and the week's proposals.
  */
 export interface WeekBlock {
   readonly view: InputSignal<WeekView>;
