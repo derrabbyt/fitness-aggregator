@@ -7,7 +7,7 @@ from fa_coach2.db import MIGRATIONS, Database
 
 TABLES = {"mfp_days", "mfp_exercises", "weigh_ins", "lift_sessions", "lift_exercises", "lift_sets", "sync_state",
           "profile", "notes", "training_plan", "phases", "targets", "activities", "measurements", "photos",
-          "messages", "summary", "proposals", "changes", "alerts"}
+          "messages", "summary", "proposals", "changes", "alerts", "schedule_runs"}
 
 
 def tables(db: Database) -> set[str]:
