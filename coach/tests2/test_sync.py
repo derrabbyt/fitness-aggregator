@@ -175,3 +175,16 @@ async def test_an_outlier_corrected_in_mfp_is_no_longer_marked(db, api, clock):
     await sync(db, api, clock.advance(hours=4))
 
     assert outliers(db) == []
+
+
+async def test_a_quick_refresh_reads_today_and_yesterday_and_still_fills_a_gap(db, api, clock):
+    await sync(db, api, clock.now())
+    api.calls.clear()
+
+    await sync(db, api, clock.advance(hours=2), recheck_days=2)
+    assert api.ranges("mfp_days") == [("2026-12-06", "2026-12-07")]
+    assert api.ranges("hevy_sessions") == [("2026-12-06", "2026-12-07")]
+
+    api.calls.clear()
+    await sync(db, api, clock.advance(days=4), recheck_days=2)  # days 8-10 never synced: read too
+    assert api.ranges("mfp_days") == [("2026-12-08", "2026-12-11")]

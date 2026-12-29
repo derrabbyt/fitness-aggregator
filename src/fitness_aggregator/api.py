@@ -320,9 +320,12 @@ async def sync_mfp(start: datetime.date, end: datetime.date | None = None) -> di
 
     end = _sync_range(start, end, SYNC_MFP_MAX_DAYS)
     try:
-        weights = await mfp_server.with_session(
-            LogContext(), lambda store, client: client.get_measurements("Weight", start, end)
+        # Weigh-ins from the library's synced store (its incremental sync, ~0.4 s),
+        # not the measurements page (~3 s); same values, in the account's unit (kg).
+        trend = await mfp_server.fitness_get_trends(
+            metric="weight", start=start.isoformat(), end=end.isoformat(), ctx=LogContext()
         )
+        weights = {datetime.date.fromisoformat(p["day"]): p["value"] for p in trend.get("points") or []}
     except Exception as exc:
         logger.exception("MFP weights failed")
         raise HTTPException(502, _failed("MFP weights", exc)) from exc

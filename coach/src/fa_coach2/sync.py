@@ -25,6 +25,7 @@ from .db import Database
 
 HISTORY_DAYS = 16 * 7
 RECHECK_DAYS = 7
+QUICK_RECHECK_DAYS = 2  # the web page's Refresh: today and yesterday (the scheduler re-checks the week)
 HEVY_FULL_READ_DAYS = 7  # days between full re-reads of the Hevy history
 MFP_CHUNK_DAYS = 28  # days per api request (the api reads MFP day by day)
 OUTLIER_KG = 3.0  # only clear typos: the scale records every weigh-in, spikes are real
@@ -34,17 +35,18 @@ Date = datetime.date
 logger = logging.getLogger("fa-coach2.sync")
 
 
-async def sync(db: Database, api, now: datetime.datetime) -> None:
-    """Sync every source; a failure is stored in `sync_state` and logged, the others still run."""
+async def sync(db: Database, api, now: datetime.datetime, recheck_days: int = RECHECK_DAYS) -> None:
+    """Sync every source; a failure is stored in `sync_state` and logged, the others still run.
+    `recheck_days`: how many recent days are read again (gaps are always filled)."""
     for name, fn in (("mfp", sync_mfp), ("hevy", sync_hevy)):
         try:
-            await fn(db, api, now)
+            await fn(db, api, now, recheck_days)
         except Exception:
             logger.exception("sync %s failed", name)
 
 
-async def sync_mfp(db: Database, api, now: datetime.datetime) -> None:
-    async with _Run(db, "mfp", now) as run:
+async def sync_mfp(db: Database, api, now: datetime.datetime, recheck_days: int = RECHECK_DAYS) -> None:
+    async with _Run(db, "mfp", now, recheck_days=recheck_days) as run:
         failed: list[str] = []
         start = run.start
         while start <= run.end:
@@ -65,8 +67,8 @@ async def sync_mfp(db: Database, api, now: datetime.datetime) -> None:
             run.warning = f"MFP couldn't read {', '.join(failed)}"
 
 
-async def sync_hevy(db: Database, api, now: datetime.datetime) -> None:
-    async with _Run(db, "hevy", now, full_read_days=HEVY_FULL_READ_DAYS) as run:
+async def sync_hevy(db: Database, api, now: datetime.datetime, recheck_days: int = RECHECK_DAYS) -> None:
+    async with _Run(db, "hevy", now, full_read_days=HEVY_FULL_READ_DAYS, recheck_days=recheck_days) as run:
         sessions = await api.hevy_sessions(run.start, run.end)
         known = {r[0] for r in db.all("SELECT id FROM lift_sessions WHERE date BETWEEN ? AND ?",
                                       (run.start.isoformat(), run.end.isoformat()))}
@@ -87,7 +89,8 @@ class NoDayRead(RuntimeError):
 class _Run:
     """One source's sync: works out the range and records the outcome in `sync_state`."""
 
-    def __init__(self, db: Database, source: str, now: datetime.datetime, full_read_days: int | None = None):
+    def __init__(self, db: Database, source: str, now: datetime.datetime, full_read_days: int | None = None,
+                 recheck_days: int = RECHECK_DAYS):
         self.db, self.source, self.now = db, source, now
         today = now.date()
         row = db.one("SELECT synced_through, full_read_on FROM sync_state WHERE source = ?", (source,))
@@ -99,7 +102,7 @@ class _Run:
             self.start = first
         else:
             resume = Date.fromisoformat(through) + datetime.timedelta(days=1)
-            recheck = today - datetime.timedelta(days=RECHECK_DAYS - 1)
+            recheck = today - datetime.timedelta(days=recheck_days - 1)
             self.start = max(first, min(resume, recheck))
         self.end = today
         self.full_read = self.start == first

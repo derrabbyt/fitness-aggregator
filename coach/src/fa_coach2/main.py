@@ -71,7 +71,7 @@ def build_web(coach: Coach, settings: Settings) -> web.Web:
         async with coach.lock:
             return await fn()
 
-    return web.Web(coach.db, settings.state_dir, refresh=lambda at: sync.sync(coach.db, coach.api, at),
+    return web.Web(coach.db, settings.state_dir, refresh=lambda at: sync.sync(coach.db, coach.api, at, sync.QUICK_RECHECK_DAYS),
                    now=now, run=locked, api=coach.api)
 
 
