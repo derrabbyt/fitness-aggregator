@@ -6,6 +6,7 @@ import pytest
 
 from fa_coach.db import Database as V1Database
 from fa_coach2.db import Database
+from fa_coach2 import migrate_v1
 from fa_coach2.migrate_v1 import migrate_from_v1
 from tests2.fakes import TZ
 
@@ -100,7 +101,7 @@ def test_copies_what_stays(v1_path, tmp_path):
     counts = migrate_from_v1(v1_path, tmp_path / "coach2.db", now=NOW)
     assert dump(v1_path) == before  # the old db is never written
     assert counts == {"mfp_days": 2, "mfp_exercises": 1, "weigh_ins": 1, "lift_sessions": 1, "lift_exercises": 1,
-                      "lift_sets": 1, "sync_state": 2, "profile": 1, "notes": 3, "training_plan": 1, "phases": 2,
+                      "lift_sets": 1, "sync_state": 2, "profile": 1, "notes": 3 + len(migrate_v1.DATA_NOTES), "training_plan": 1, "phases": 2,
                       "targets": 4, "activities": 1, "measurements": 3, "photos": 1}
     db = Database(tmp_path / "coach2.db")
     assert rows(db, "SELECT date, kcal, steps, run_steps_removed FROM mfp_days ORDER BY date") == \
@@ -110,7 +111,7 @@ def test_copies_what_stays(v1_path, tmp_path):
         [("hevy", "2026-12-02"), ("mfp", "2026-12-02")]
     assert rows(db, "SELECT text FROM notes ORDER BY id") == [
         ("from 2026-11-25: knee hurts",), ("2026-11-27: skipped wrestling",),
-        ("2026-12-18 to 2027-01-10: scale reads light",)]
+        ("2026-12-18 to 2027-01-10: scale reads light",), *((t,) for t in migrate_v1.DATA_NOTES)]
     assert db.value("SELECT text FROM training_plan") == (
         "Mon: Pull 06:30; Easy run (optional)\nTue: Workout run (evening)\nWed: rest\nThu: rest\nFri: rest\n"
         "Sat: Legs (midday, optional)\nSun: rest")

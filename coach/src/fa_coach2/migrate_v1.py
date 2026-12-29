@@ -23,6 +23,14 @@ WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", 
 PROTEIN_G_PER_KG = {"cut": 2.5}
 DEFAULT_FAT_G_PER_KG = {"cut": 0.6}
 STEP_GOAL = 10000
+# Facts about the data so far, added as notes once (they belong to the user's
+# data, not the general guidelines; the user or the coach can edit or delete them).
+DATA_NOTES = (
+    "Christmas 2026 (about Dec 20 - Jan 1): irregular eating and logging; treat those weeks as unreliable.",
+    "Steps come from the Apple Health export (deduped, steps during runs left out) from Dec 1 2026 on, "
+    "before that from MFP. Mid-December MFP badly undercounted (it read the old phone during a phone "
+    "switch); the stored December steps are the Apple Health ones and are fine.",
+)
 
 
 def migrate_from_v1(old_db_path: Path | str, new_db_path: Path | str,
@@ -44,6 +52,9 @@ def migrate_from_v1(old_db_path: Path | str, new_db_path: Path | str,
                 new.execute("UPDATE sync_state SET synced_through = NULL WHERE source = 'mfp'")
             counts["profile"] = _copy(old, new, "profile")
             counts["notes"] = _notes(old, new)
+            for text in DATA_NOTES:
+                new.execute("INSERT INTO notes (text, created_at, updated_at) VALUES (?, ?, ?)", (text, at, at))
+            counts["notes"] += len(DATA_NOTES)
             counts["training_plan"] = _training_plan(old, new, at)
             counts["phases"], counts["targets"] = _phases_and_targets(old, new)
             counts["activities"] = _activities(old, new)

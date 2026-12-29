@@ -32,12 +32,9 @@ doesn't jump around from week to week.
 ## Data quality
 
 - Judge on weekly averages and the weight trend, never on single days.
-- Unreliable: weeks with poor logging (missing or partly logged days), holidays
-  (Christmas 2026 included), illness, travel. Name them and leave them out.
-- Steps come from the Apple Health export (deduped, steps during runs left out)
-  from December 2026 on; before that from MFP. Mid-December MFP badly
-  undercounted (it read the old phone during a phone switch); the stored
-  December steps are the Apple Health ones and are fine.
+- Unreliable: weeks with poor logging (missing or partly logged days), holidays,
+  illness, travel. Name them and leave them out. The notes say which past
+  periods were unreliable and why.
 - Point out odd entries (a typo, a missing meal). Fix MFP entries when the user
   asks; Hevy is read-only.
 
