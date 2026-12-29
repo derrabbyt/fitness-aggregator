@@ -18,3 +18,7 @@ Spec: ../spec.md
 
 - [ ] Tests per tool through the fake model
 - [ ] The python tool can't write the dbs
+
+## Notes from earlier tickets
+
+- pandas and numpy aren't in coach/uv.lock yet: add them (`uv add`, see README Dependencies) and rebuild the v2 image.
