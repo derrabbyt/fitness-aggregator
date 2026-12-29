@@ -23,9 +23,10 @@ class HttpApiClient:
         self.api_url = api_url.rstrip("/")
         self.tools_url = tools_url.rstrip("/")
 
-    async def mfp_days(self, start: datetime.date, end: datetime.date) -> list[dict[str, Any]]:
-        """`GET /api/sync/mfp`: one record per day, oldest first; a day that failed has `error` set."""
-        return (await self._get("/api/sync/mfp", start, end))["days"]
+    async def mfp_days(self, start: datetime.date, end: datetime.date, fast: bool = False) -> list[dict[str, Any]]:
+        """`GET /api/sync/mfp`: one record per day, oldest first; a day that failed has `error` set.
+        `fast`: totals from the diary entries without the diary page (`complete` null)."""
+        return (await self._get("/api/sync/mfp", start, end, fast=fast))["days"]
 
     async def hevy_sessions(self, start: datetime.date, end: datetime.date) -> list[dict[str, Any]]:
         """`GET /api/sync/hevy`: the sessions in the range."""
@@ -62,9 +63,10 @@ class HttpApiClient:
             raise RuntimeError(f"api {server} {method}: {data['error'].get('message')}")
         return data["result"]
 
-    async def _get(self, path: str, start: datetime.date, end: datetime.date) -> dict[str, Any]:
+    async def _get(self, path: str, start: datetime.date, end: datetime.date, fast: bool = False) -> dict[str, Any]:
+        params = {"start": start.isoformat(), "end": end.isoformat()} | ({"fast": "1"} if fast else {})
         async with httpx.AsyncClient(timeout=READ_TIMEOUT) as client:
-            resp = await client.get(self.api_url + path, params={"start": start.isoformat(), "end": end.isoformat()})
+            resp = await client.get(self.api_url + path, params=params)
         if resp.status_code >= 400:
             detail = None
             if resp.headers.get("content-type", "").startswith("application/json"):

@@ -16,6 +16,7 @@ exercises; Hevy sessions with their exercises and sets.
 - Weigh-ins far from their neighbours are marked `outlier`, silently.
 """
 
+import asyncio
 import datetime
 import logging
 import statistics
@@ -25,7 +26,7 @@ from .db import Database
 
 HISTORY_DAYS = 16 * 7
 RECHECK_DAYS = 7
-QUICK_RECHECK_DAYS = 2  # the web page's Refresh: today and yesterday (the scheduler re-checks the week)
+QUICK_RECHECK_DAYS = 1  # the web page's fast Refresh: today (a full sync of the week follows)
 HEVY_FULL_READ_DAYS = 7  # days between full re-reads of the Hevy history
 MFP_CHUNK_DAYS = 28  # days per api request (the api reads MFP day by day)
 OUTLIER_KG = 3.0  # only clear typos: the scale records every weigh-in, spikes are real
@@ -35,30 +36,41 @@ Date = datetime.date
 logger = logging.getLogger("fa-coach2.sync")
 
 
-async def sync(db: Database, api, now: datetime.datetime, recheck_days: int = RECHECK_DAYS) -> None:
-    """Sync every source; a failure is stored in `sync_state` and logged, the others still run.
-    `recheck_days`: how many recent days are read again (gaps are always filled)."""
-    for name, fn in (("mfp", sync_mfp), ("hevy", sync_hevy)):
+async def sync(db: Database, api, now: datetime.datetime, recheck_days: int = RECHECK_DAYS,
+               fast: bool = False) -> None:
+    """Sync MFP and Hevy at the same time; a failure is stored in `sync_state`
+    and logged, the other still runs. `recheck_days`: how many recent days are
+    read again (gaps are always filled). `fast`: MFP totals without the diary
+    page (the web page's Refresh; a full sync follows and corrects them).
+    Safe to run concurrently: every db write happens between awaits."""
+    async def one(name: str, run) -> None:
         try:
-            await fn(db, api, now, recheck_days)
+            await run
         except Exception:
             logger.exception("sync %s failed", name)
 
+    await asyncio.gather(one("mfp", sync_mfp(db, api, now, recheck_days, fast)),
+                         one("hevy", sync_hevy(db, api, now, recheck_days)))
 
-async def sync_mfp(db: Database, api, now: datetime.datetime, recheck_days: int = RECHECK_DAYS) -> None:
+
+async def sync_mfp(db: Database, api, now: datetime.datetime, recheck_days: int = RECHECK_DAYS,
+                   fast: bool = False) -> None:
     async with _Run(db, "mfp", now, recheck_days=recheck_days) as run:
+        # Fast only for the recent days themselves: a gap (or a first sync) is read exactly,
+        # since the follow-up full sync re-reads only the recent week.
+        fast = fast and run.start >= now.date() - datetime.timedelta(days=recheck_days - 1)
         failed: list[str] = []
         start = run.start
         while start <= run.end:
             end = min(start + datetime.timedelta(days=MFP_CHUNK_DAYS - 1), run.end)
-            records = await api.mfp_days(start, end)
+            records = await api.mfp_days(start, end, fast=fast) if fast else await api.mfp_days(start, end)
             good = [r for r in records if not r.get("error")]
             if records and not good:
                 raise NoDayRead(f"MFP couldn't read any day from {start} to {end}")
             failed += [r["date"] for r in records if r.get("error")]
             with db.transaction():
                 for record in good:
-                    _store_day(db, record, now)
+                    _store_day(db, record, now, fast)
                 _set(db, "mfp", synced_through=end.isoformat())
             run.count += len(good)
             start = end + datetime.timedelta(days=1)
@@ -136,9 +148,14 @@ def _set(db: Database, source: str, **values: Any) -> None:
 # --- storing -----------------------------------------------------------------
 
 
-def _store_day(db: Database, record: dict[str, Any], now: datetime.datetime) -> None:
+def _store_day(db: Database, record: dict[str, Any], now: datetime.datetime, fast: bool = False) -> None:
     day = record["date"]
     food = record.get("food") or {}
+    if fast:  # no `complete` and entries per meal: keep the stored ones until a full sync
+        old = db.one("SELECT complete, food_entries FROM mfp_days WHERE date = ?", (day,))
+        entries = int(food.get("entries") or 0)
+        food = {**food, "complete": bool(old["complete"]) if old else False,
+                "entries": max(old["food_entries"], entries) if old and entries else entries}
     db.execute(
         "INSERT OR REPLACE INTO mfp_days (date, kcal, protein_g, carbs_g, fat_g, fiber_g, produce_g, complete,"
         " food_entries, steps, run_steps_removed, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

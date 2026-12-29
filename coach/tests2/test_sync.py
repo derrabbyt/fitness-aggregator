@@ -188,3 +188,22 @@ async def test_a_quick_refresh_reads_today_and_yesterday_and_still_fills_a_gap(d
     api.calls.clear()
     await sync(db, api, clock.advance(days=4), recheck_days=2)  # days 8-10 never synced: read too
     assert api.ranges("mfp_days") == [("2026-12-08", "2026-12-11")]
+
+
+async def test_a_fast_sync_keeps_complete_and_entries_until_a_full_sync(db, api, clock):
+    api.days["2026-12-07"] = {"food": food(2400, complete=True, entries=12)}
+    await sync(db, api, clock.now())
+    api.days["2026-12-07"] = {"food": food(2650, complete=True, entries=14)}  # a snack added
+
+    await sync(db, api, clock.advance(minutes=5), recheck_days=1, fast=True)
+    row = db.one("SELECT kcal, complete, food_entries FROM mfp_days WHERE date = '2026-12-07'")
+    assert (row["kcal"], row["complete"], row["food_entries"]) == (2650, 1, 12)  # new totals, old flags
+    assert [c[1]["fast"] for c in api.calls if c[0] == "mfp_days"][-1] is True
+
+    await sync(db, api, clock.advance(minutes=1), recheck_days=1)
+    assert db.value("SELECT food_entries FROM mfp_days WHERE date = '2026-12-07'") == 14
+
+
+async def test_a_fast_refresh_with_a_gap_reads_exactly(db, api, clock):
+    await sync(db, api, clock.now(), recheck_days=1, fast=True)  # never synced: 16 weeks, exactly
+    assert {c[1]["fast"] for c in api.calls if c[0] == "mfp_days"} == {False}

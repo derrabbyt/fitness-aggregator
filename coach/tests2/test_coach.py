@@ -15,7 +15,7 @@ from fa_coach2.coach import Coach, parse_weekly
 from fa_coach2.config import Settings
 from fa_coach2.db import Database
 from fa_coach2.main import build_agent
-from tests2.fakes import TZ, FakeOutbox, FakeTranscriber, text
+from tests2.fakes import TZ, FakeOutbox, FakeTranscriber, food, text
 
 FAILURE = anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
 
@@ -289,3 +289,20 @@ async def test_telegram_gets_html_and_plain_text_when_it_refuses_the_html():
     await outbox("## Today\n**2,400** kcal")
     await outbox("**refuse** this")
     assert outbox.bot.sent == [("<b>Today</b>\n<b>2,400</b> kcal", "HTML"), ("**refuse** this", None)]
+
+
+async def test_refresh_is_fast_then_a_full_sync_corrects_in_the_background(make, api, db, settings):
+    from fa_coach2 import main
+
+    coach = make()
+    clock_day = "2026-12-07"
+    api.days[clock_day] = {"food": food(2400, complete=True, entries=12)}
+    await coach.tick(at(7, 9))  # the scheduler's first (exact) sync
+    api.calls.clear()
+    site = main.build_web(coach, settings)
+
+    await site.run(lambda: site.refresh(at(7, 12)))
+    assert [c[1].get("fast") for c in api.calls if c[0] == "mfp_days"] == [True]
+    await asyncio.sleep(0.05)  # the background full sync
+    assert [c[1].get("fast") for c in api.calls if c[0] == "mfp_days"] == [True, False]
+    assert db.value("SELECT food_entries FROM mfp_days WHERE date = ?", (clock_day,)) == 12

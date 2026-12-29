@@ -71,8 +71,25 @@ def build_web(coach: Coach, settings: Settings) -> web.Web:
         async with coach.lock:
             return await fn()
 
-    return web.Web(coach.db, settings.state_dir, refresh=lambda at: sync.sync(coach.db, coach.api, at, sync.QUICK_RECHECK_DAYS),
-                   now=now, run=locked, api=coach.api)
+    return web.Web(coach.db, settings.state_dir, refresh=quick_then_full(coach, locked), now=now, run=locked,
+                   api=coach.api)
+
+
+def quick_then_full(coach: Coach, locked: Callable) -> Callable:
+    """The web page's Refresh: a fast sync of today (MFP totals without the
+    diary page, MFP and Hevy at once, ~1 s) so the page updates right away,
+    then a full sync of the recent week in the background that overwrites it
+    with the diary page's exact values. One background sync at a time."""
+    background: set[asyncio.Task] = set()
+
+    async def refresh(at: datetime.datetime) -> None:
+        await sync.sync(coach.db, coach.api, at, sync.QUICK_RECHECK_DAYS, fast=True)
+        if not background:
+            task = asyncio.create_task(locked(lambda: sync.sync(coach.db, coach.api, now())))
+            background.add(task)
+            task.add_done_callback(background.discard)
+
+    return refresh
 
 
 def build_agent(client: Any, db: Database, settings: Settings, tools: list[Tool],

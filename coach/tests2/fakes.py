@@ -39,11 +39,15 @@ class FakeApi:
         self.tool_results: dict[str, Any] = {}
         self.fail: set[str] = set()
 
-    async def mfp_days(self, start: datetime.date, end: datetime.date) -> list[dict[str, Any]]:
-        self._call("mfp_days", start=start, end=end)
+    async def mfp_days(self, start: datetime.date, end: datetime.date, fast: bool = False) -> list[dict[str, Any]]:
+        self._call("mfp_days", start=start, end=end, fast=fast)
         out, day = [], start
         while day <= end:
-            out.append(mfp_day(day.isoformat(), **self.days.get(day.isoformat(), {})))
+            record = mfp_day(day.isoformat(), **self.days.get(day.isoformat(), {}))
+            if fast:  # like the api: no `complete`, entries counted per meal
+                record["food"] = {**record["food"], "complete": None,
+                                  "entries": min(record["food"]["entries"], 1)}
+            out.append(record)
             day += datetime.timedelta(days=1)
         return out
 
