@@ -43,8 +43,16 @@ async def test_above_the_goal_has_nothing_to_go_and_adds_kcal(phase, api, clock)
     assert (s["steps"], s["to_go"], s["kcal"]) == (14000, 0, 138)
 
 
-async def test_a_day_under_the_tracking_threshold_is_not_tracked(phase, api, clock):
+async def test_a_low_step_day_counts_as_it_is(phase, api, clock):
     await on(phase, api, clock, "2026-11-12", {"2026-11-12": {"steps": 1800}})
+
+    s = steps(phase)
+
+    assert (s["tracked"], s["steps"], s["to_go"], s["kcal"]) == (True, 1800, 8200, -283)  # 8,200 x 34.5 / 1,000
+
+
+async def test_a_day_without_a_step_count_is_not_tracked(phase, api, clock):
+    await on(phase, api, clock, "2026-11-12", {"2026-11-12": {"steps": None}})
 
     s = steps(phase)
 
@@ -53,8 +61,9 @@ async def test_a_day_under_the_tracking_threshold_is_not_tracked(phase, api, clo
 
 
 async def test_a_run_day_leaves_the_run_steps_out(phase, api, clock):
-    """15,000 steps with a 5 km Strava run (6,000 steps): 9,000 day steps."""
-    await on(phase, api, clock, "2026-11-12", {"2026-11-12": {"steps": 15000, "exercises": [run(400, 5, 30)]}})
+    """The api sends 9,000 steps with 6,000 left out during a Strava run."""
+    await on(phase, api, clock, "2026-11-12", {"2026-11-12": {"steps": 9000, "run_steps_removed": 6000,
+                                                              "exercises": [run(400, 5, 30)]}})
 
     s = steps(phase)
 
@@ -83,9 +92,9 @@ async def test_before_any_phase_steps_have_no_kcal(coach, api, clock):
 
 async def test_the_detail_shows_the_14_days_ending_on_the_day(phase, api, clock):
     """The maintenance window before the phase has 9,000 steps a day (no step
-    kcal before the start, 9 Nov); then 14,000, not tracked, and 6,000."""
+    kcal before the start, 9 Nov); then 14,000, no step count, and 6,000."""
     await on(phase, api, clock, "2026-11-12", {
-        "2026-11-09": {"steps": 9000}, "2026-11-10": {"steps": 14000}, "2026-11-11": {"steps": 1800},
+        "2026-11-09": {"steps": 9000}, "2026-11-10": {"steps": 14000}, "2026-11-11": {"steps": None},
         "2026-11-12": {"steps": 6000}})
 
     d = phase.view("home/steps", {"day": "2026-11-12"})

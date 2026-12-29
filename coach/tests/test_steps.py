@@ -71,19 +71,29 @@ async def test_a_day_at_the_goal_after_the_goal_changed_in_chat(phase, api, cloc
     assert phases.targets(phase)["mfp_goal_kcal"] == 2300  # the goal only moves where 0 is shown
 
 
-async def test_a_day_under_the_tracking_threshold_is_not_tracked(phase, api, clock):
+async def test_a_low_step_day_counts_as_it_is(phase, api, clock):
+    """No tracking floor: 1,800 steps are 1,800 steps, 7,200 under the average."""
     await steps_on(phase, api, clock, {"2026-11-10": {"steps": 1800}})
 
     day = target(phase, "2026-11-10")
 
-    assert day["steps"]["tracked"] is False and day["steps"]["steps"] is None
-    assert day["kcal"] == 2300  # counted at the average: no step adjustment
+    assert (day["steps"]["tracked"], day["steps"]["steps"]) == (True, 1800)
+    assert day["kcal"] == 2052  # 2300 + 0.0345 x (1,800 - 9,000)
 
 
-async def test_run_steps_are_removed_so_the_run_counts_once(phase, api, clock):
-    """Thursday: 15,000 steps with a 5 km Strava run (6,000 steps) of 400 kcal:
-    9,000 day steps (no step adjustment) + the run's 400 x 0.75 = 300."""
-    await steps_on(phase, api, clock, {"2026-11-12": {"steps": 15000, "exercises": [run(400, 5, 30)]}})
+async def test_a_day_without_a_step_count_is_not_tracked(phase, api, clock):
+    await steps_on(phase, api, clock, {"2026-11-10": {"steps": None}})
+
+    day = target(phase, "2026-11-10")
+
+    assert day["steps"]["tracked"] is False and day["kcal"] == 2300  # counted at the average
+
+
+async def test_steps_come_with_the_run_already_left_out(phase, api, clock):
+    """Thursday: the api sends 9,000 steps, 6,000 left out during a Strava run
+    of 400 kcal: no step adjustment + the run's 400 x 0.75 = 300."""
+    await steps_on(phase, api, clock, {"2026-11-12": {"steps": 9000, "run_steps_removed": 6000,
+                                                      "exercises": [run(400, 5, 30)]}})
 
     day = target(phase, "2026-11-12")
 
@@ -91,7 +101,9 @@ async def test_run_steps_are_removed_so_the_run_counts_once(phase, api, clock):
     assert day["kcal"] == 2600
 
 
-async def test_a_reported_walk_with_a_distance_removes_its_steps(phase, api, clock, model):
+async def test_a_reported_walk_keeps_its_steps(phase, api, clock, model):
+    """Only runs with a start time lose their steps (in the api); a reported
+    walk's distance doesn't remove any."""
     await steps_on(phase, api, clock, {"2026-11-11": {"steps": 14000}})
     model.script(tool_calls(("set_session_status", {"date": "2026-11-11", "status": "extra", "type": "other",
                                                     "name": "Hike", "kcal": 200, "distance_km": 2.5})),
@@ -100,8 +112,8 @@ async def test_a_reported_walk_with_a_distance_removes_its_steps(phase, api, clo
 
     day = target(phase, "2026-11-11")
 
-    assert (day["steps"]["steps"], day["steps"]["run_steps_removed"]) == (11000, 3000)
-    assert day["kcal"] == 2300 + 69 + 200
+    assert (day["steps"]["steps"], day["steps"]["run_steps_removed"]) == (14000, 0)
+    assert day["kcal"] == 2672  # 2300 + 0.0345 x (14,000 - 9,000) + the hike's 200
 
 
 async def test_the_mfp_goal_is_a_normal_step_rest_day(phase, api):

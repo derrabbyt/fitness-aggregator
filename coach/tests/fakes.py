@@ -111,13 +111,13 @@ class FakeApi:
 
 
 def mfp_day(date: str, *, food: dict[str, Any] | None = None, weight_kg: float | None = None,
-            steps: int | None = None, exercises: list[dict[str, Any]] | None = None,
-            error: str | None = None) -> dict[str, Any]:
+            steps: int | None = None, run_steps_removed: int = 0,
+            exercises: list[dict[str, Any]] | None = None, error: str | None = None) -> dict[str, Any]:
     """One day as `GET /api/sync/mfp` returns it."""
     empty = {"kcal": None, "protein_g": None, "carbs_g": None, "fat_g": None, "fiber_g": None,
              "produce_g": None, "complete": False, "entries": 0}
     return {"date": date, "food": {**empty, **(food or {})}, "weight_kg": weight_kg, "steps": steps,
-            "exercises": exercises or [], "error": error}
+            "run_steps_removed": run_steps_removed, "exercises": exercises or [], "error": error}
 
 
 def food(kcal: float, protein_g: float = 180, carbs_g: float = 250, fat_g: float = 70,
