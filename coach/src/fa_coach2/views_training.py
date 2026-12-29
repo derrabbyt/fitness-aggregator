@@ -35,7 +35,7 @@ def training(db: Database, query: dict[str, str], now: datetime.datetime) -> dic
     today = now.date()
     since = (today - (LIFT_WEEKS * 7 - 1) * DAY).isoformat()
     lifts = []
-    for lift in _lifts(db).values():
+    for lift in all_lifts(db).values():
         sessions = lift["sessions"]
         if sessions[-1]["date"] < since:
             continue
@@ -61,7 +61,7 @@ def lift(db: Database, query: dict[str, str], now: datetime.datetime) -> dict[st
     """One lift's whole history: sessions newest first, the e1RM series oldest
     first, the PR. Raises LookupError for an id not in the Hevy history."""
     lift_id = query.get("id") or ""
-    data = _lifts(db, lift_id).get(lift_id)
+    data = all_lifts(db, lift_id).get(lift_id)
     if data is None:
         raise LookupError(f"There is no lift {lift_id!r} in the synced Hevy history.")
     sessions = data["sessions"]
@@ -112,7 +112,7 @@ def _pr(sessions: list[dict[str, Any]]) -> dict[str, Any] | None:
     return best
 
 
-def _lifts(db: Database, only: str | None = None) -> dict[str, dict[str, Any]]:
+def all_lifts(db: Database, only: str | None = None) -> dict[str, dict[str, Any]]:
     """{lift id: {id, name, bodyweight, sessions}}, sessions oldest first,
     each {date, session_id, sets, best}. The id is Hevy's exercise template
     id (the title when there is none); the name is the latest title."""

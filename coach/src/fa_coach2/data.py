@@ -22,7 +22,6 @@ SYNC_MAX_AGE_HOURS = 36  # past this the page says the data is stale (as alerts.
 STRENGTH_WINDOW_DAYS = 28
 STRENGTH_FLAT_PCT = 1.0  # rate within ±1 %/week is flat
 STRENGTH_MIN_SPAN_DAYS = 7
-MAX_WORKING_REPS = 15  # sets above this aren't used for estimated 1RMs
 
 
 class WebError(Exception):
@@ -64,17 +63,22 @@ def iso_week(d: Date) -> str:
     return f"{year}-W{week:02d}"
 
 
-def checkin_weekday(weekly: str | None = None) -> int:
-    """The weekly check-in's weekday (0 = Monday) from the setting ("sun 18:00",
-    COACH_WEEKLY); Monday if it can't be read."""
-    setting = (weekly or os.environ.get("COACH_WEEKLY") or Settings.weekly).strip().lower()[:3]
-    return WEEKDAYS.index(setting) if setting in WEEKDAYS else 0
+def checkin_weekday(db: Database | None = None, weekly: str | None = None) -> int:
+    """The weekly check-in's weekday (0 = Monday), as the scheduler reads it:
+    the profile's `weekly_checkin` (set through the coach), else the setting
+    ("sun 18:00", COACH_WEEKLY); Monday if neither can be read."""
+    profile = db.value("SELECT value FROM profile WHERE key = 'weekly_checkin'") if db is not None else None
+    for value in (weekly, profile, os.environ.get("COACH_WEEKLY"), Settings.weekly):
+        day = (value or "").strip().lower()[:3]
+        if day in WEEKDAYS:
+            return WEEKDAYS.index(day)
+    return 0
 
 
-def check_in_week_start(d: Date, weekday: int | None = None) -> Date:
+def check_in_week_start(d: Date, weekday: int | None = None, db: Database | None = None) -> Date:
     """The first day of the check-in week holding `d`: a week starts on the
     check-in's weekday (the check-in looks back at the 7 days before it)."""
-    weekday = checkin_weekday() if weekday is None else weekday
+    weekday = checkin_weekday(db) if weekday is None else weekday
     return d - ((d.weekday() - weekday) % 7) * DAY
 
 
@@ -130,35 +134,26 @@ def eaten(db: Database, d: Date) -> dict[str, Any]:
 # --- lifts ---------------------------------------------------------------------------
 
 
-def e1rm(load: float, reps: int) -> float:
-    """Estimated 1RM (Epley)."""
-    return round(load * (1 + reps / 30), 2)
-
-
 def lift_history(db: Database, until: Date) -> dict[str, list[dict[str, Any]]]:
-    """Per exercise (Hevy template id, else title), oldest first, one entry per
-    session up to `until`: {date, session_id, title, e1rm_kg, is_pr}. The
-    session's value is its best working set (not a warm-up, a load and 1-15
-    reps) as estimated 1RM; sessions without one are left out. A PR beats
-    every earlier session of the exercise (the first session sets none)."""
-    rows = db.all(
-        "SELECT s.id, s.date, s.start_at, e.exercise_id, e.title, x.weight_kg, x.reps"
-        " FROM lift_sessions s JOIN lift_exercises e ON e.session_id = s.id"
-        " JOIN lift_sets x ON x.session_id = s.id AND x.exercise_position = e.position"
-        " WHERE s.date <= ? AND coalesce(x.type, 'normal') != 'warmup'"
-        " AND x.weight_kg > 0 AND x.reps BETWEEN 1 AND ? ORDER BY s.date, s.start_at, s.id",
-        (until.isoformat(), MAX_WORKING_REPS))
-    best: dict[tuple[str, str], dict[str, Any]] = {}
-    for r in rows:
-        key = (r["exercise_id"] or r["title"] or "?", r["id"])
-        value = e1rm(r["weight_kg"], r["reps"])
-        if key not in best or value > best[key]["e1rm_kg"]:
-            best[key] = {"date": r["date"], "session_id": r["id"], "title": r["title"], "e1rm_kg": value}
+    """Per lift (as the Training page names it), oldest first, one entry per
+    session up to `until` with a working set: {date, session_id, title,
+    e1rm_kg, is_pr}. The best set and its e1RM are the Training page's
+    (views_training), so Home and Training agree. A PR beats every earlier
+    session of the lift (the first session sets none)."""
+    from .views_training import all_lifts
+
     out: dict[str, list[dict[str, Any]]] = {}
-    for (lift, _), entry in best.items():  # insertion order is session order
-        entries = out.setdefault(lift, [])
-        entry["is_pr"] = bool(entries) and entry["e1rm_kg"] > max(e["e1rm_kg"] for e in entries)
-        entries.append(entry)
+    for lift_id, lift in all_lifts(db).items():
+        entries: list[dict[str, Any]] = []
+        for s in lift["sessions"]:
+            if s["date"] > until.isoformat() or not s["best"]:
+                continue
+            value = s["best"]["e1rm_kg"]
+            is_pr = bool(entries) and value > max(e["e1rm_kg"] for e in entries)
+            entries.append({"date": s["date"], "session_id": s["session_id"], "title": lift["name"],
+                            "e1rm_kg": value, "is_pr": is_pr})
+        if entries:
+            out[lift_id] = entries
     return out
 
 

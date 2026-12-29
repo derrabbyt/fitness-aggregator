@@ -89,7 +89,7 @@ def food(db: Database, d: Date) -> dict[str, Any]:
 def food_detail(db: Database, query: dict[str, str], now: datetime.datetime) -> dict[str, Any]:
     """The check-in week holding the day, up to the day, and its total over the logged days."""
     d = data.day(query, now)
-    start = data.check_in_week_start(d)
+    start = data.check_in_week_start(d, db=db)
     days = []
     for x in data.dates(start, d):
         target = day_target(db, x)
@@ -170,7 +170,7 @@ def prediction(db: Database, d: Date) -> dict[str, Any] | None:
     """The check-in week holding `d`: the trend expected at its end (the trend
     the day before it plus the phase's goal rate for a week) against the trend
     on `d`. None without a trend before the week or a phase goal rate."""
-    start = data.check_in_week_start(d)
+    start = data.check_in_week_start(d, db=db)
     end = start + 6 * DAY
     prev, phase = trend_weight(db, start - DAY), phase_on(db, start)
     if prev is None or phase is None or phase["goal_rate_kg_week"] is None:
