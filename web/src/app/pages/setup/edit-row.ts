@@ -2,8 +2,6 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, output, 
 import { NgTemplateOutlet } from '@angular/common';
 import { Observable, Subscription } from 'rxjs';
 import { errorMessage } from '../../api/coach-api';
-import { dayLabel } from '../../ui/format';
-import { Undo } from './setup.types';
 
 /**
  * Which row of a Setup page is being edited, and how its last save went.
@@ -68,9 +66,7 @@ export class EditState {
  * One editable value in a Setup card: label (+ a data line) and the value;
  * when editable the whole row is one tap target (labelled "Change <label>")
  * that opens the projected editor with Cancel / Save. The confirmation or the
- * coach's reason for refusing shows inline underneath. With `undo` (the
- * value's latest change since the phase start) an "Undo · back to …" line
- * shows too; it emits `undone` (the page runs `setup/revert`).
+ * coach's reason for refusing shows inline underneath.
  *
  *   <app-edit-row label="Step goal" [value]="'10,000'" [editable]="true"
  *                 [editing]="edit.open() === 'step'" [busy]="edit.busy() === 'step'"
@@ -110,15 +106,6 @@ export class EditState {
         </div>
       </form>
     }
-    @if (undo(); as u) {
-      @if (!editing()) {
-        <div class="undo small">
-          <span class="t2">Changed {{ day(u.valid_from) }} · before: {{ u.back_to_text }}</span>
-          <button type="button" class="undo-btn" (click)="undone.emit()" [disabled]="busy()"
-                  [attr.aria-label]="'Undo ' + label() + ': back to ' + u.back_to_text">Undo</button>
-        </div>
-      }
-    }
     @if (error()) { <p class="msg bad small" role="alert">{{ error() }}</p> }
     @if (notice()) { <p class="msg ok small" role="status">{{ notice() }}</p> }
   `,
@@ -140,13 +127,6 @@ export class EditState {
     .btn[disabled] { opacity: .5; cursor: default; }
     @media (pointer: coarse) { .btn { height: 44px; } }
     .msg { margin: 8px 0 0; }
-    .undo { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
-    .undo .t2 { flex: 1; min-width: 0; }
-    .undo-btn { flex: none; margin-right: -8px; padding: 4px 8px; border-radius: var(--radius-inner);
-      font-weight: 500; }
-    .undo-btn[disabled] { opacity: .5; cursor: default; }
-    @media (hover: hover) { .undo-btn:not([disabled]):hover { background: var(--inset); } }
-    @media (pointer: coarse) { .undo-btn { min-height: 44px; } }
   `,
 })
 export class EditRow {
@@ -160,11 +140,7 @@ export class EditRow {
   readonly notice = input('');
   readonly editLabel = input('Edit');
   readonly saveLabel = input('Save');
-  /** The value's latest change since the phase start; shows "Changed … · before: …" and Undo under the row. */
-  readonly undo = input<Undo | null | undefined>(null);
   readonly edit = output<void>();
   readonly cancel = output<void>();
   readonly save = output<void>();
-  readonly undone = output<void>();
-  protected readonly day = (d: string) => dayLabel(d, false);
 }

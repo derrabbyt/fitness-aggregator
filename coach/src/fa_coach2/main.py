@@ -51,7 +51,7 @@ def build_web(coach: Coach, settings: Settings) -> web.Web:
             return await fn()
 
     return web.Web(coach.db, settings.state_dir, refresh=lambda at: sync.sync(coach.db, coach.api, at),
-                   now=now, run=locked)
+                   now=now, run=locked, api=coach.api)
 
 
 def build_agent(client: Any, db: Database, settings: Settings, tools: list[Tool],

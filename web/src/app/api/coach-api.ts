@@ -13,7 +13,7 @@ export type ViewQuery = Record<string, string | null | undefined>;
  *
  *   api.view<HomeView>('home', { day })           GET  /api/coach/home?day=…
  *   api.refresh<HomeView>('home', { day })        POST /api/coach/refresh/home?day=… (sync, then the view)
- *   api.command<T>('setup/step-goal', { value })  POST /api/coach/setup/step-goal
+ *   api.command<T>('setup/notes/add', { text })  POST /api/coach/setup/notes/add
  */
 @Injectable({ providedIn: 'root' })
 export class CoachApi {

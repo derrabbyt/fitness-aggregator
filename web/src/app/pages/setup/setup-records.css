@@ -1,4 +1,4 @@
-/* Shared by the Setup pages that list records (exercises, notes, profile, measurements):
+/* Shared by the Setup pages that list records (notes, profile, measurements):
    buttons outside app-edit-row, inline forms, record rows, chips, inline messages. */
 .btn { height: 36px; padding: 0 14px; border-radius: var(--radius-inner); font-weight: 500;
   background: var(--inset); color: var(--text); }
