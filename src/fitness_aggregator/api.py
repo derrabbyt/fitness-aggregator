@@ -273,6 +273,40 @@ def _sync_food(mfp_day, items: list[dict]) -> dict[str, Any]:
     }
 
 
+KJ_PER_KCAL = 4.184
+
+
+def _content(contents: dict, key: str) -> float | None:
+    """One `nutritional_contents` value: a number, or {"value", "unit"}; energy in kcal."""
+    value = contents.get(key)
+    unit = None
+    if isinstance(value, dict):
+        value, unit = value.get("value"), (value.get("unit") or "").lower()
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    if key == "energy" and unit in ("kilojoules", "kj"):
+        return float(value) / KJ_PER_KCAL
+    return float(value)
+
+
+def _items_food(items: list[dict]) -> dict[str, Any]:
+    """Food totals from the /v2/diary food entries alone (the fast sync): their
+    `nutritional_contents` are for the logged amount. `complete` isn't in them:
+    None, so the caller keeps what it had (the full sync reads the page)."""
+    foods = [i for i in items if i.get("type") == "food_entry" and isinstance(i.get("nutritional_contents"), dict)]
+    if not foods:
+        return {"kcal": None, "protein_g": None, "carbs_g": None, "fat_g": None, "fiber_g": None,
+                "produce_g": None, "complete": None, "entries": 0}
+
+    def total(key: str) -> float | None:
+        values = [v for f in foods if (v := _content(f["nutritional_contents"], key)) is not None]
+        return round(sum(values), 1) if values else None
+
+    return {"kcal": total("energy"), "protein_g": total("protein"), "carbs_g": total("carbohydrates"),
+            "fat_g": total("fat"), "fiber_g": _fiber_g(items), "produce_g": None, "complete": None,
+            "entries": len(foods)}
+
+
 def _sync_exercises(items: list[dict]) -> list[dict[str, Any]]:
     _, workouts = _activity(items)
     return [
@@ -311,11 +345,13 @@ def _failed(what: str, exc: BaseException) -> str:
 
 
 @app.get("/api/sync/mfp")
-async def sync_mfp(start: datetime.date, end: datetime.date | None = None) -> dict[str, Any]:
+async def sync_mfp(start: datetime.date, end: datetime.date | None = None, fast: bool = False) -> dict[str, Any]:
     """MFP history for the coach, one record per day (oldest first): food
     totals, weight (kg, null if no weigh-in that day), steps (Apple Health's,
     runs left out, when the export has that day; else MFP's), exercise entries.
-    A day that fails has `error` set; a dead session fails the whole request."""
+    A day that fails has `error` set; a dead session fails the whole request.
+    `fast`: food totals from the /v2/diary entries only, without the diary page
+    (~0.4 s instead of ~1.2 s a day); `complete` is then null (unknown)."""
     from myfitnesspal_mcp import mfp_client
 
     end = _sync_range(start, end, SYNC_MFP_MAX_DAYS)
@@ -337,7 +373,10 @@ async def sync_mfp(start: datetime.date, end: datetime.date | None = None) -> di
         weight = weights.get(day)
         record["weight_kg"] = round(float(weight), 2) if weight is not None else None
         try:
-            mfp_day, items = await _mfp_sync_day(day)
+            if fast:
+                mfp_day, items = None, await _mfp_diary_items(day)
+            else:
+                mfp_day, items = await _mfp_sync_day(day)
         except Exception as exc:
             if mfp_client.is_auth_error(exc):
                 logger.exception("MFP session failed")
@@ -345,7 +384,7 @@ async def sync_mfp(start: datetime.date, end: datetime.date | None = None) -> di
             logger.exception("MFP %s failed", day)
             record["error"] = _failed("MFP day", exc)
         else:
-            record["food"] = _sync_food(mfp_day, items)
+            record["food"] = _items_food(items) if fast else _sync_food(mfp_day, items)
             record["exercises"] = _sync_exercises(items)
             record["steps"], record["run_steps_removed"] = _day_steps(day, items, record["exercises"])
         days.append(record)
