@@ -13,3 +13,7 @@ Serve `/api/coach/home` (+ home/weight, home/steps, home/food) from v2 with the 
 ## Done when
 
 - [ ] Tests: v1's Home view tests ported against v2 data, JSON shape unchanged
+
+## Notes from earlier tickets
+
+- Ticket 10: `views_training.lift()` raises `LookupError` for an unknown id: map it to 404 with the message.
