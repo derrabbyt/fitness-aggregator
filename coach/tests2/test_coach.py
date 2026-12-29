@@ -235,7 +235,7 @@ async def test_telegram_outbox_splits_long_replies_and_puts_buttons_on_the_last_
         def __init__(self):
             self.sent = []
 
-        async def send_message(self, chat_id, text, reply_markup=None):
+        async def send_message(self, chat_id, text, reply_markup=None, parse_mode=None):
             self.sent.append((chat_id, text, reply_markup))
 
     outbox = Outbox(chat_id=1)
@@ -270,3 +270,22 @@ async def test_a_switched_off_daily_message_stays_quiet_until_switched_on(make, 
     model.script(text("Back on."))
     await coach.tick(at(8, 20, 40))  # still within the slot: it goes now
     assert outbox.texts() == ["Back on."]
+
+
+async def test_telegram_gets_html_and_plain_text_when_it_refuses_the_html():
+    from fa_coach2.telegram import Outbox
+
+    class Bot:
+        def __init__(self):
+            self.sent = []
+
+        async def send_message(self, chat_id, text, reply_markup=None, parse_mode=None):
+            if parse_mode == "HTML" and "refuse" in text:
+                raise RuntimeError("Bad Request: can't parse entities")
+            self.sent.append((text, parse_mode))
+
+    outbox = Outbox(chat_id=1)
+    outbox.bot = Bot()
+    await outbox("## Today\n**2,400** kcal")
+    await outbox("**refuse** this")
+    assert outbox.bot.sent == [("<b>Today</b>\n<b>2,400</b> kcal", "HTML"), ("**refuse** this", None)]

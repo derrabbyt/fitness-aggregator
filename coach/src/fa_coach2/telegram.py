@@ -1,6 +1,7 @@
 """Telegram adapter around the Coach: only the allowed user; text, voice notes,
 photos, button taps and /start; a loop calling `coach.tick` every minute.
-Replies go out as plain text, split at Telegram's length limit."""
+Replies: the model's Markdown as Telegram HTML (tg_format), split at
+Telegram's length limit; plain text if Telegram refuses the HTML."""
 
 import asyncio
 import contextlib
@@ -16,11 +17,12 @@ from telegram.constants import ChatAction
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 from .coach import Coach
+from .tg_format import to_html
 
 logger = logging.getLogger("fa-coach2")
 
 TICK_SECONDS = 60
-LIMIT = 4000  # Telegram allows 4096 characters per message
+LIMIT = 3500  # Telegram allows 4096 characters; HTML tags and escapes add some
 START = "Hi, I'm your coach. Write or talk to me any time; I'll check in every evening and on the weekly check-in."
 
 
@@ -42,10 +44,15 @@ class Outbox:
             markup = InlineKeyboardMarkup([[InlineKeyboardButton(label, callback_data=data) for label, data in buttons]])
         chunks = split(text)
         for i, chunk in enumerate(chunks):
+            last = markup if i == len(chunks) - 1 else None
             try:
-                await self.bot.send_message(self.chat_id, chunk, reply_markup=markup if i == len(chunks) - 1 else None)
-            except Exception:  # a failed send is logged; the coach carries on
-                logger.exception("sending to Telegram failed")
+                await self.bot.send_message(self.chat_id, to_html(chunk), parse_mode="HTML", reply_markup=last)
+            except Exception:  # HTML refused (or another error): once more as plain text
+                logger.warning("HTML send failed; sending as plain text", exc_info=True)
+                try:
+                    await self.bot.send_message(self.chat_id, chunk, reply_markup=last)
+                except Exception:  # a failed send is logged; the coach carries on
+                    logger.exception("sending to Telegram failed")
 
 
 def split(text: str, limit: int = LIMIT) -> list[str]:
